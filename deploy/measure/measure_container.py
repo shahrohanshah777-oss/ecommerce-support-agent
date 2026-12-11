@@ -119,7 +119,8 @@ def main() -> None:
         status = None
         while time.monotonic() - t0 < STARTUP_TIMEOUT_S and state(name)["running"]:
             try:
-                status = http("GET", "/ready", timeout=30)[0]
+                status, body, _ = http("GET", "/ready", timeout=30)
+                result["ready_last_body"] = body
             except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as exc:
                 status = type(exc).__name__
             if status == 200:

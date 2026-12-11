@@ -52,11 +52,24 @@ def embed(texts: list[str]) -> list[list[float]]:
     return get_embedder().encode(texts, normalize_embeddings=True).tolist()
 
 
-@lru_cache(maxsize=1)
+_CLIENT_LOCK = threading.Lock()
+
+
 def get_client() -> chromadb.ClientAPI:
+    """The persistent Chroma client, created once even when several threads ask at
+    the same moment (the deployed service's startup warm-up and health checks)."""
+    with _CLIENT_LOCK:
+        return _open_client()
+
+
+@lru_cache(maxsize=1)
+def _open_client() -> chromadb.ClientAPI:
     return chromadb.PersistentClient(
         path=str(config.CHROMA_DIR), settings=Settings(anonymized_telemetry=False)
     )
+
+
+get_client.cache_clear = _open_client.cache_clear  # keep the lru_cache API
 
 
 # HNSW is approximate and its graph is built with randomness, so with the default

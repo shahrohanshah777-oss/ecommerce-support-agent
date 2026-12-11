@@ -1,6 +1,7 @@
 """Tests for the deployment layer: settings validation, /ready and /version,
 the ONNX embedding backend, the NLI_ADVISORY switch and LLM client timeouts.
 None of these paths is used by the graded demos (all defaults are unchanged)."""
+import json
 import time
 
 import numpy as np
@@ -160,3 +161,36 @@ def test_llm_timeout_is_passed_only_when_configured(monkeypatch):
     monkeypatch.setattr(config, "LLM_TIMEOUT_S", 60.0)
     assert providers.crew_llm().timeout == 60.0
     assert providers.autogen_client()._raw_config.get("timeout") == 60.0
+
+
+def test_failed_warm_up_is_logged_and_retried_and_ready_reflects_the_real_state(prod_client, monkeypatch, tmp_path):
+    import api.production as prod
+    from rag import index
+
+    log = tmp_path / "requests.jsonl"
+    monkeypatch.setattr(config, "REQUEST_LOG", log)
+    # Simulate a failed first warm-up while the model is not loaded yet.
+    index.get_embedder.cache_clear()
+    monkeypatch.setitem(prod._warm, "error", "RuntimeError: simulated")
+    attempts = prod._warm["attempts"]
+    r = prod_client.get("/ready")
+    assert r.status_code == 503 and "simulated" in r.json()["checks"]["embedding_model"]
+    deadline = time.monotonic() + 60  # the retry runs in the background
+    while prod_client.get("/ready").status_code != 200 and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert prod_client.get("/ready").status_code == 200 and prod._warm["attempts"] == attempts + 1
+    events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert any(e["event"] == "warm_up" and e["status"] == "ok" for e in events)
+
+
+def test_concurrent_first_use_creates_one_chroma_client():
+    import threading as th
+
+    from rag import index
+
+    index.get_client.cache_clear()
+    seen = []
+    workers = [th.Thread(target=lambda: seen.append(id(index.get_client()))) for _ in range(6)]
+    [w.start() for w in workers]
+    [w.join() for w in workers]
+    assert len(set(seen)) == 1
