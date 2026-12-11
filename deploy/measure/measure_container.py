@@ -1,0 +1,160 @@
+"""Phase 0: measure a built image the way a host would run it.
+
+Runs on the CI runner (needs only Docker, Python 3 and the `websockets`
+package). For one image and one resource profile it:
+
+  1. starts the container and times `docker run` -> first 200 from GET /health
+     (cold start, with the model and index already baked into the image);
+  2. records memory after startup, after a mock POST /ask, after 10 more
+     /ask requests and after a 2-turn WebSocket chat. Two views of memory:
+       - process RSS of uvicorn (PID 1): current VmRSS and peak VmHWM;
+       - the container cgroup: memory.current / memory.peak (what a host's
+         memory limit is enforced against; includes page cache) and the
+         anonymous-memory part from memory.stat;
+  3. records per-request latency (first request separately: it loads the
+     embedding model) and whether the container was OOM-killed.
+
+    python deploy/measure/measure_container.py IMAGE --label baseline \
+        --profile unconstrained|render-free --out result.json
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import subprocess
+import time
+import urllib.error
+import urllib.request
+
+PORT = 8000
+PROFILES = {
+    # Plenty of resources: the app's natural footprint.
+    "unconstrained": [],
+    # Render's free web service as documented on 2026-12-11: 512 MB RAM, 0.1 CPU.
+    # --memory-swap equal to --memory means no swap, so going over 512 MB is an OOM kill.
+    "render-free": ["--memory=512m", "--memory-swap=512m", "--cpus=0.1"],
+}
+STARTUP_TIMEOUT_S = 900  # Render cancels a deploy whose health check fails for 15 minutes
+
+
+def sh(*cmd: str, check: bool = True) -> str:
+    return subprocess.run(cmd, check=check, capture_output=True, text=True).stdout.strip()
+
+
+def memory(container: str) -> dict:
+    script = ("cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak; "
+              "grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat; "
+              "grep -E '^(VmRSS|VmHWM):' /proc/1/status")
+    out = sh("docker", "exec", container, "sh", "-c", script, check=False).split("\n")
+    try:
+        mb = lambda b: round(int(b) / 2**20, 1)  # noqa: E731
+        stat = dict(line.split() for line in out[2:4])
+        proc = {line.split()[0][:-1]: round(int(line.split()[1]) / 1024, 1) for line in out[4:6]}
+        return {"cgroup_current_mb": mb(out[0]), "cgroup_peak_mb": mb(out[1]),
+                "cgroup_anon_mb": mb(stat["anon"]), "cgroup_file_mb": mb(stat["file"]),
+                "process_rss_mb": proc["VmRSS"], "process_peak_rss_mb": proc["VmHWM"]}
+    except (IndexError, KeyError, ValueError):
+        return {"error": "could not read memory (container stopped?)", "raw": out}
+
+
+def http(method: str, path: str, body: dict | None = None, timeout: float = 600) -> tuple[int, dict, float]:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
+    t0 = time.perf_counter()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read() or b"{}"), (time.perf_counter() - t0) * 1000
+    except urllib.error.HTTPError as e:
+        return e.code, {}, (time.perf_counter() - t0) * 1000
+
+
+def state(container: str) -> dict:
+    raw = sh("docker", "inspect", "-f", "{{json .State}}", container, check=False)
+    s = json.loads(raw) if raw else {}
+    return {"running": s.get("Running"), "oom_killed": s.get("OOMKilled"), "exit_code": s.get("ExitCode")}
+
+
+def pct(values: list[float], p: float) -> float:
+    ordered = sorted(values)
+    return round(ordered[min(len(ordered) - 1, int(round(p * (len(ordered) - 1))))], 1)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("image")
+    ap.add_argument("--label", required=True)
+    ap.add_argument("--profile", choices=PROFILES, required=True)
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+
+    # Queries come from the image itself, so the host needs no app dependencies.
+    queries = json.loads(sh("docker", "run", "--rm", args.image, "python", "-c",
+                            "import json; from eval.testset import TESTSET; "
+                            "print(json.dumps([c.query for c in TESTSET]))").splitlines()[-1])
+
+    name = f"measure-{args.label}-{args.profile}"
+    sh("docker", "rm", "-f", name, check=False)
+    result: dict = {"label": args.label, "profile": args.profile, "docker_args": PROFILES[args.profile]}
+
+    t0 = time.monotonic()
+    sh("docker", "run", "-d", "--name", name, "-p", f"{PORT}:8000", *PROFILES[args.profile], args.image)
+    healthy = False
+    while time.monotonic() - t0 < STARTUP_TIMEOUT_S:
+        try:
+            if http("GET", "/health", timeout=5)[0] == 200:
+                healthy = True
+                break
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+            pass
+        if not state(name)["running"]:
+            break
+        time.sleep(0.25)
+    result["cold_start_to_health_s"] = round(time.monotonic() - t0, 1) if healthy else None
+    result["memory_after_startup"] = memory(name)
+
+    if healthy:
+        try:
+            status, body, ms = http("POST", "/ask", {"query": queries[0], "session_id": "m-0"})
+            result["first_ask"] = {"status": status, "latency_ms": round(ms, 1),
+                                   "pipeline_status": body.get("status")}
+            result["memory_after_first_ask"] = memory(name)
+
+            warm = []
+            for i, q in enumerate(queries[1:11], start=1):
+                status, body, ms = http("POST", "/ask", {"query": q, "session_id": f"m-{i}"})
+                warm.append({"status": status, "latency_ms": round(ms, 1)})
+            lat = [w["latency_ms"] for w in warm if w["status"] == 200]
+            result["warm_ask"] = {"requests": len(warm), "ok": len(lat),
+                                  "p50_ms": round(statistics.median(lat), 1) if lat else None,
+                                  "p95_ms": pct(lat, 0.95) if lat else None,
+                                  "max_ms": max(lat) if lat else None}
+            result["memory_after_11_asks"] = memory(name)
+
+            from websockets.sync.client import connect
+            turns = []
+            with connect(f"ws://127.0.0.1:{PORT}/ws/chat/measure-ws", open_timeout=60) as ws:
+                for q in ("Where is my order NYK-1009?", "How many days do I have to return it?"):
+                    t = time.perf_counter()
+                    ws.send(json.dumps({"query": q}))
+                    reply = json.loads(ws.recv(timeout=600))
+                    turns.append({"latency_ms": round((time.perf_counter() - t) * 1000, 1),
+                                  "status": reply.get("status")})
+            result["websocket_chat"] = turns
+            result["memory_after_websocket"] = memory(name)
+        except Exception as exc:  # record, don't crash: an OOM kill shows up here
+            result["error"] = f"{type(exc).__name__}: {exc}"
+
+    result["final_state"] = state(name)
+    logs = subprocess.run(["docker", "logs", "--tail", "15", name], capture_output=True, text=True)
+    result["log_tail"] = (logs.stdout + logs.stderr)[-3000:]
+    sh("docker", "rm", "-f", name, check=False)
+
+    with open(args.out, "w") as f:
+        json.dump(result, f, indent=2)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
