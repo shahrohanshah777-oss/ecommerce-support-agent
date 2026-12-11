@@ -39,7 +39,12 @@ def main() -> None:
     def step(name, fn):
         before = rss_mb()[0]
         t0 = time.perf_counter()
-        fn()
+        try:
+            fn()
+        except ModuleNotFoundError as exc:  # e.g. sentence_transformers in the torch-free image
+            rows.append({"step": name, "skipped": f"not installed ({exc.name})"})
+            print(f"{name:<48} skipped: {exc.name} not installed", flush=True)
+            return
         seconds = time.perf_counter() - t0
         now, peak = rss_mb()
         rows.append({"step": name, "seconds": round(seconds, 2), "rss_mb": now,

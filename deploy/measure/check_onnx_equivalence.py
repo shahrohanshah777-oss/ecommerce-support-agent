@@ -1,7 +1,7 @@
 """Phase 0: is the torch-free ONNX embedder a drop-in replacement for retrieval?
 
 Compares the app's current embedder (sentence-transformers + torch) with
-deploy/measure/onnx_embedder.py on every text the app embeds and on every query
+rag/onnx_embedder.py (EMBEDDING_BACKEND=onnx) on every text the app embeds and on every query
 used by a demo, a calibration or an evaluation:
 
   1. vector level: max |difference| per component and min cosine between the two;
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 
@@ -28,7 +29,7 @@ import config  # noqa: F401  (telemetry switches before anything else)
 import rag.generate as generate
 from rag.chunking import STRATEGIES, chunk_corpus
 from rag.index import _embedding_text, get_embedder
-from deploy.measure.onnx_embedder import MODEL_REVISION, OnnxMiniLM, download
+from rag.onnx_embedder import OnnxEmbedder
 
 
 def all_queries() -> list[str]:
@@ -62,13 +63,14 @@ def main() -> int:
     torch_model = get_embedder()
     t_torch_load = time.perf_counter() - t0
     t0 = time.perf_counter()
-    onnx_model = OnnxMiniLM(download())
+    onnx_model = OnnxEmbedder.load()  # honours ONNX_THREADS / ONNX_MEM_ARENA
     t_onnx_load = time.perf_counter() - t0
 
     def torch_embed(texts):
         return torch_model.encode(texts, normalize_embeddings=True)
 
-    report: dict = {"model_revision": MODEL_REVISION, "queries": len(queries),
+    report: dict = {"model_revision": config.EMBED_MODEL_REVISION,
+                    "onnx_threads": os.environ.get("ONNX_THREADS"), "onnx_mem_arena": os.environ.get("ONNX_MEM_ARENA"), "queries": len(queries),
                     "load_seconds": {"torch": round(t_torch_load, 2), "onnx": round(t_onnx_load, 2)}}
 
     # 1 + 2: vectors and retrieval, per collection

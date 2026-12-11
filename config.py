@@ -38,7 +38,10 @@ LLM_API_KEY_ENV = os.environ.get("LLM_API_KEY_ENV", "GROQ_API_KEY")  # name of t
 LLM_TEMPERATURE = 0.0
 # Groq's free tier allows 8,000 tokens/minute and one request uses ~5-7k, so 429s
 # are expected; the OpenAI SDK waits for the server's retry-after between attempts.
-LLM_MAX_RETRIES = 8
+# Both are overridable for the deployed service (deploy/Dockerfile), where a request
+# must not wait minutes; unset LLM_TIMEOUT_S keeps each SDK's own default.
+LLM_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "8"))
+LLM_TIMEOUT_S = float(os.environ["LLM_TIMEOUT_S"]) if os.environ.get("LLM_TIMEOUT_S") else None
 
 # --- Orders ------------------------------------------------------------------
 # Shared by dataset.py (ID generation) and the mock LLM (ID extraction).
@@ -46,6 +49,13 @@ ORDER_ID_PATTERN = r"\bNYK-\d{4,6}\b"
 
 # --- RAG ---------------------------------------------------------------------
 EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+# How embeddings are computed. "sentence-transformers" (default: dev, tests and every
+# transcript) runs the model on torch. "onnx" runs the official ONNX export of the
+# same model at the same revision on onnxruntime, with no torch installed; the
+# deployed image uses it to fit a 512 MB host (docs/deploy/measurements/baseline.md
+# shows identical retrieval and generation on every demo and eval query).
+EMBEDDING_BACKEND = os.environ.get("EMBEDDING_BACKEND", "sentence-transformers").strip().lower()
+EMBED_MODEL_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"  # used by the onnx backend
 COLLECTION_FIXED = "kb_fixed"
 COLLECTION_SENTENCE = "kb_sentence"
 FIXED_CHUNK_WORDS = 40
@@ -72,6 +82,11 @@ ORDER_POLICY_MIN_SIM = 0.49
 # rejected: the two groups overlapped and it accepted contradictions.)
 NLI_MODEL = "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli"
 GROUNDING_MIN_ENTAILMENT = 0.62
+# The NLI scores are advisory whenever the Autogen reviewer runs (the final design).
+# The model alone needs ~900 MB of RAM, so the deployed image sets NLI_ADVISORY=false:
+# the numbers check still runs, NLI is skipped, and a check that *requires*
+# entailment (review stage disabled) then fails closed.
+NLI_ADVISORY = os.environ.get("NLI_ADVISORY", "true").strip().lower() == "true"
 
 # --- Governance --------------------------------------------------------------
 # Per-request token budget (runtime governance layer), calibrated from metered
