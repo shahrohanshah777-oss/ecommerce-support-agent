@@ -1,0 +1,35 @@
+# Phase 0 measurement image for the "no torch" option.
+#
+# Same app code, same requirements EXCEPT sentence-transformers (and therefore
+# torch, transformers, scikit-learn, scipy). Embeddings come from
+# deploy/measure/onnx_embedder.py through a measurement-only stand-in package
+# (deploy/measure/shim/sentence_transformers) put first on PYTHONPATH, so no
+# application file is changed for this measurement. If the option is adopted,
+# Phase 1 replaces the shim with a proper config flag.
+#
+# deploy/measure/check_onnx_equivalence.py shows the two embedders give
+# identical retrieval and generation results.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HF_HOME=/opt/hf \
+    MOCK_LLM=true \
+    PYTHONPATH=/app/deploy/measure/shim
+
+WORKDIR /app
+
+COPY requirements.txt .
+# huggingface_hub is needed only to download the model at build time.
+RUN grep -v '^sentence-transformers' requirements.txt > /tmp/requirements-notorch.txt \
+ && pip install -r /tmp/requirements-notorch.txt huggingface_hub==2.4.0 \
+ && ! pip show torch >/dev/null 2>&1
+
+COPY . .
+# Downloads tokenizer.json + onnx/model.onnx (pinned revision) and builds both collections.
+RUN python -m rag.index
+
+EXPOSE 8000
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]

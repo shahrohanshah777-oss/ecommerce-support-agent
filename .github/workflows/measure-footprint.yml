@@ -1,0 +1,100 @@
+name: measure-footprint
+
+# Phase 0 measurement (docs/deploy/measurements/). Builds two candidate images
+# and measures each one the way a free host would run it:
+#   baseline : the app as it is today (CPU torch + sentence-transformers)
+#   onnx     : same app, embeddings via onnxruntime, no torch installed
+# For each: image size, largest layers, memory by startup step, cold start to a
+# passing /health, memory and latency for mock /ask and a WebSocket chat, both
+# unconstrained and under Render's free limits (512 MB, 0.1 CPU).
+# The baseline job also re-checks on Linux that the ONNX embedder gives
+# identical retrieval and generation results.
+#
+# Measurement only: nothing is pushed or deployed, no secrets are used.
+
+on:
+  push:
+    branches: [production-deployment]
+    paths:
+      - "deploy/measure/**"
+      - ".github/workflows/measure-footprint.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read  # checkout only
+
+concurrency:
+  group: measure-footprint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, onnx]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Runner facts
+        run: |
+          mkdir -p out
+          { echo "runner: $(nproc) vCPU, $(free -m | awk '/Mem:/{print $2}') MB RAM"
+            echo "kernel: $(uname -r)"
+            echo "docker: $(docker version --format '{{.Server.Version}}')"
+            echo "cgroup: $(stat -fc %T /sys/fs/cgroup)"
+          } | tee out/runner.txt
+
+      - name: Build image (timed)
+        run: |
+          start=$(date +%s)
+          docker build -f deploy/measure/Dockerfile.${{ matrix.variant }} -t measure:${{ matrix.variant }} .
+          echo "build_seconds=$(( $(date +%s) - start ))" | tee out/build.txt
+
+      - name: Image size and largest layers
+        run: |
+          img=measure:${{ matrix.variant }}
+          echo "uncompressed_bytes=$(docker image inspect -f '{{.Size}}' $img)" | tee out/size.txt
+          # Approximates what a registry stores and a host downloads (gzip'd layers).
+          echo "gzip_bytes=$(docker save $img | gzip -1 | wc -c)" | tee -a out/size.txt
+          echo "base_image=$(docker image inspect -f '{{index .RepoDigests 0}}' python:3.12-slim)" | tee -a out/size.txt
+          docker history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' $img | head -12 | cut -c1-160 | tee out/layers.txt
+          docker run --rm $img pip list --format=freeze > out/pip-freeze.txt
+          docker run --rm $img sh -c 'du -sh /usr/local/lib/python3.12/site-packages /opt/hf /app/chroma_db 2>/dev/null' | tee out/du.txt
+          docker run --rm $img sh -c 'du -s /usr/local/lib/python3.12/site-packages/* | sort -rn | head -15' | tee out/site-packages-top.txt
+
+      - name: Memory by startup step
+        run: |
+          nli=""
+          if [ "${{ matrix.variant }}" = "baseline" ]; then nli="--nli"; fi
+          docker run --rm -v "$PWD/out:/out" measure:${{ matrix.variant }} \
+            python -m deploy.measure.import_profile $nli --out /out/import_profile.json
+
+      - name: Install the measurement client
+        run: pip install websockets==17.3
+
+      - name: Measure unconstrained
+        run: python deploy/measure/measure_container.py measure:${{ matrix.variant }} --label ${{ matrix.variant }} --profile unconstrained --out out/run_unconstrained.json
+
+      - name: Measure under Render free limits (512 MB, 0.1 CPU)
+        run: python deploy/measure/measure_container.py measure:${{ matrix.variant }} --label ${{ matrix.variant }} --profile render-free --out out/run_render_free.json
+
+      - name: ONNX vs torch equivalence on Linux
+        if: matrix.variant == 'baseline'
+        run: |
+          docker run --rm -v "$PWD/out:/out" measure:baseline \
+            python -m deploy.measure.check_onnx_equivalence --out /out/onnx_equivalence_linux.json
+
+      - name: Print all results (kept in the log as well as the artifact)
+        if: always()
+        run: |
+          for f in out/*; do echo "===== $f"; cat "$f"; echo; done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: measurements-${{ matrix.variant }}
+          path: out/
+          retention-days: 30
