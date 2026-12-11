@@ -44,10 +44,13 @@ COPY rag/ rag/
 COPY review/ review/
 COPY tools/ tools/
 
-# Bake the pinned ONNX model and build both Chroma collections with it.
+# Bake the pinned ONNX model and build both Chroma collections with it, then
+# precompile the app's bytecode. pip already precompiled the libraries; keeping
+# that bytecode matters: without it every start recompiles CrewAI & co. from
+# source (measured: start-up 78.6 s instead of ~34 s at 0.1 CPU, +90 MiB RSS).
 RUN python -m rag.onnx_embedder --download \
  && python -m rag.index \
- && find /app /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
+ && python -m compileall -q /app
 
 # ---------------------------------------------------------------- runtime --
 FROM ${PYTHON_IMAGE} AS runtime
