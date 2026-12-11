@@ -87,6 +87,14 @@ def main() -> None:
     ap.add_argument("--label", required=True)
     ap.add_argument("--profile", choices=PROFILES, required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--asks", type=int, default=11, help="POST /ask requests in total (first + warm)")
+    ap.add_argument("--no-websocket", action="store_true")
+    ap.add_argument("--pause-s", type=float, default=0.0,
+                    help="wait between requests (real-LLM mode: stay under Groq's tokens/minute)")
+    ap.add_argument("--pass-env", action="append", default=[],
+                    help="NAME of a runner environment variable to pass into the container "
+                         "(docker -e NAME: the value never appears on a command line)")
+    ap.add_argument("--set-env", action="append", default=[], help="NAME=value for the container")
     args = ap.parse_args()
 
     # Queries come from the image itself, so the host needs no app dependencies.
@@ -96,10 +104,13 @@ def main() -> None:
 
     name = f"measure-{args.label}-{args.profile}"
     sh("docker", "rm", "-f", name, check=False)
-    result: dict = {"label": args.label, "profile": args.profile, "docker_args": PROFILES[args.profile]}
+    env_args = [a for n in args.pass_env for a in ("-e", n)] + [a for kv in args.set_env for a in ("-e", kv)]
+    result: dict = {"label": args.label, "profile": args.profile, "docker_args": PROFILES[args.profile],
+                    "env_passed": args.pass_env, "env_set": args.set_env}
 
     t0 = time.monotonic()
-    sh("docker", "run", "-d", "--name", name, "-p", f"{PORT}:8000", *PROFILES[args.profile], args.image)
+    sh("docker", "run", "-d", "--name", name, "-p", f"{PORT}:8000", *PROFILES[args.profile], *env_args,
+       args.image)
     healthy = False
     while time.monotonic() - t0 < STARTUP_TIMEOUT_S:
         try:
@@ -135,19 +146,22 @@ def main() -> None:
         try:
             status, body, ms = http("POST", "/ask", {"query": queries[0], "session_id": "m-0"})
             result["first_ask"] = {"status": status, "latency_ms": round(ms, 1),
-                                   "pipeline_status": body.get("status")}
+                                   "pipeline_status": body.get("status"), "answer_chars": len(body.get("answer", ""))}
             result["memory_after_first_ask"] = memory(name)
 
             warm = []
-            for i, q in enumerate(queries[1:11], start=1):
+            for i, q in enumerate(queries[1:args.asks], start=1):
+                time.sleep(args.pause_s)
                 status, body, ms = http("POST", "/ask", {"query": q, "session_id": f"m-{i}"})
-                warm.append({"status": status, "latency_ms": round(ms, 1)})
+                warm.append({"status": status, "latency_ms": round(ms, 1), "pipeline_status": body.get("status")})
             lat = [w["latency_ms"] for w in warm if w["status"] == 200]
             result["warm_ask"] = {"requests": len(warm), "ok": len(lat),
                                   "p50_ms": round(statistics.median(lat), 1) if lat else None,
                                   "p95_ms": pct(lat, 0.95) if lat else None,
                                   "max_ms": max(lat) if lat else None}
-            result["memory_after_11_asks"] = memory(name)
+            result[f"memory_after_{args.asks}_asks"] = memory(name)
+            if args.no_websocket:
+                raise StopIteration  # skip the chat; memory and state are still recorded below
 
             from websockets.sync.client import connect
             turns = []
@@ -160,6 +174,8 @@ def main() -> None:
                                   "status": reply.get("status")})
             result["websocket_chat"] = turns
             result["memory_after_websocket"] = memory(name)
+        except StopIteration:
+            pass
         except Exception as exc:  # record, don't crash: an OOM kill shows up here
             result["error"] = f"{type(exc).__name__}: {exc}"
 
