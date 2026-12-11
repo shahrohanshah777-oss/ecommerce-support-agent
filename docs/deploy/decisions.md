@@ -48,7 +48,7 @@ Trade-off: the eval exercises the digest, not the staging URL. The smoke tests c
 **P4. Production default mode: mock.**
 Mock answers in about 3.3 s at 0.1 CPU (p50). Real mode is available per request under the quota guard, and every response says which mode answered.
 
-**P5. Real-LLM quota arithmetic (gpt-oss-120b; Groq free tier 200,000 tokens per model per day).**
+**P5. Real-LLM quota arithmetic (gpt-oss-120b; Groq free tier 200,000 tokens per model per day, confirmed on the account's limits page on 2026-12-11).**
 
 | Item | Tokens/day |
 |---|---|
