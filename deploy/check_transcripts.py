@@ -6,7 +6,10 @@ so they are masked before comparing; everything else must match byte for byte:
 
   * the "# Generated: <timestamp>" header line of every transcript;
   * random trace IDs (hex, 12+ characters) and the demo server's loopback port;
-  * wall-clock timings ("52.9 ms", latency_ms=..., "@timestamp").
+  * wall-clock timings ("52.9 ms", latency_ms=..., "@timestamp"), including the
+    padding a fixed-width timing gets when its number of digits changes;
+  * the path separator in "Saved eval\\results_....json": the committed
+    transcripts were generated on Windows, CI runs on Linux.
 
     python deploy/check_transcripts.py [--ref HEAD]
 
@@ -27,7 +30,8 @@ MASKS = [
     (re.compile(r"^# Generated: .*$", re.M), "# Generated: <time>"),
     (re.compile(r"\b[0-9a-f]{12,32}\b"), "<hex-id>"),
     (re.compile(r"127\.0\.0\.1:\d+"), "127.0.0.1:<port>"),
-    (re.compile(r"\d+(?:\.\d+)?(\s*)ms\b"), r"<n>\1ms"),
+    (re.compile(r" *\d+(?:\.\d+)? *ms\b"), " <n> ms"),
+    (re.compile(r"\b(eval|transcripts|logs)\\(?=\S)"), r"\1/"),
     (re.compile(r"(latency_ms[\"']?\s*[=:]\s*)\d+(?:\.\d+)?"), r"\1<n>"),
     (re.compile(r"(\"@timestamp\":\s*)\"[^\"]*\""), r"\1<time>"),
 ]
