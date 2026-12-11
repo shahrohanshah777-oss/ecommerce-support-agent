@@ -47,7 +47,8 @@ COPY tools/ tools/
 # Bake the pinned ONNX model and build both Chroma collections with it, then
 # precompile the app's bytecode. pip already precompiled the libraries; keeping
 # that bytecode matters: without it every start recompiles CrewAI & co. from
-# source (measured: start-up 78.6 s instead of ~34 s at 0.1 CPU, +90 MiB RSS).
+# source (measured: `import crewai` +190 MiB RSS instead of +95 MiB;
+# docs/deploy/measurements/phase1.md).
 RUN python -m rag.onnx_embedder --download \
  && python -m rag.index \
  && python -m compileall -q /app
