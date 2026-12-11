@@ -22,7 +22,7 @@ It's the only verified no-card option that runs a prebuilt image by digest, can 
 - Back4App gives only 256 MB.
 - Koyeb and Fly.io need a card. Hugging Face Docker Spaces need PRO.
 
-Accepted costs: it sleeps after 15 minutes idle (about one minute to wake, plus the app's 33.5 s measured start at 0.1 CPU); one instance; restarts at any time; Render says free instances are not for production. Whether signup asks for a card is **not confirmed**. If it does, we stop and fall back.
+Accepted costs: it sleeps after 15 minutes idle (about one minute to wake, plus the app's 33.5 s measured start at 0.1 CPU); one instance; restarts at any time; Render says free instances are not for production. Whether signup asks for a card was not confirmed by the docs. **Update 2026-12-11:** Rohan created the account with no card requested.
 
 **P2. Deployed image: torch-free embeddings, NLI off.**
 The image as it is today is OOM-killed under 512 MiB on its second request. The torch-free variant peaks at 362 MiB (cgroup) or 451 MiB (process RSS). The ONNX embedder gives identical retrieval and generation on all 65 queries (both OSes).
