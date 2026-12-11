@@ -1,0 +1,14 @@
+0B	CMD ["sh" "-c" "exec uvicorn api.production:app --host 0.0.0.0 --port \"${PORT}\" --workers 1 --proxy-headers --forwarded-allow-ips='*' --no-access-log --tim
+0B	HEALTHCHECK &{["CMD-SHELL" "python -c \"import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\\\"PORT\\\", \\\"8000\\\")}/hea
+0B	EXPOSE map[8000/tcp:{}]
+0B	USER app
+0B	WORKDIR /app
+0B	ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HOME=/opt/
+1.13MB	COPY --chown=app:app /app /app # buildkit
+90.9MB	COPY /opt/hf /opt/hf # buildkit
+926MB	COPY /opt/venv /opt/venv # buildkit
+8.47kB	RUN |2 GIT_SHA=3bacdc40bafc698cd4da36ce72c4a64edf234247 BUILD_TIME=2026-12-11T10:29:35Z /bin/sh -c useradd --create-home --uid 10001 --shell /usr/sbin/no
+0B	ARG BUILD_TIME=2026-12-11T10:29:35Z
+0B	ARG GIT_SHA=3bacdc40bafc698cd4da36ce72c4a64edf234247
+0B	CMD ["python3"]
+0B	RUN /bin/sh -c set -eux;  for src in idle3 pip3 pydoc3 python3 python3-config; do   dst="$(echo "$src" | tr -d 3)";   [ -s "/usr/local/bin/$src" ];   [ ! -e 
