@@ -32,12 +32,19 @@ def api_key() -> str:
     return key
 
 
+def _timeout() -> dict:
+    """Per-attempt timeout, only when LLM_TIMEOUT_S is set (the deployed image);
+    otherwise each SDK keeps its own default, as before."""
+    return {} if config.LLM_TIMEOUT_S is None else {"timeout": config.LLM_TIMEOUT_S}
+
+
 def crew_llm():
     """A CrewAI LLM on the configured endpoint (CrewAI's native OpenAI provider)."""
     from crewai.llms.providers.openai.completion import OpenAICompletion
 
     return OpenAICompletion(model=config.LLM_MODEL, base_url=config.LLM_BASE_URL, api_key=api_key(),
-                            temperature=config.LLM_TEMPERATURE, max_retries=config.LLM_MAX_RETRIES)
+                            temperature=config.LLM_TEMPERATURE, max_retries=config.LLM_MAX_RETRIES,
+                            **_timeout())
 
 
 def autogen_client():
@@ -46,7 +53,7 @@ def autogen_client():
 
     return OpenAIChatCompletionClient(
         model=config.LLM_MODEL, base_url=config.LLM_BASE_URL, api_key=api_key(),
-        temperature=config.LLM_TEMPERATURE, max_retries=config.LLM_MAX_RETRIES,
+        temperature=config.LLM_TEMPERATURE, max_retries=config.LLM_MAX_RETRIES, **_timeout(),
         # Non-OpenAI model names need their capabilities declared.
         model_info={"vision": False, "function_calling": True, "json_output": True,
                     "structured_output": True, "family": "unknown", "multiple_system_messages": False},
@@ -80,7 +87,8 @@ def complete(prompt: str, json_mode: bool = False) -> Completion:
     if _client is None:
         from openai import OpenAI
 
-        _client = OpenAI(base_url=config.LLM_BASE_URL, api_key=api_key(), max_retries=config.LLM_MAX_RETRIES)
+        _client = OpenAI(base_url=config.LLM_BASE_URL, api_key=api_key(), max_retries=config.LLM_MAX_RETRIES,
+                         **_timeout())
     extra = {"response_format": {"type": "json_object"}} if json_mode else {}
     r = _client.chat.completions.create(model=config.LLM_MODEL, temperature=config.LLM_TEMPERATURE,
                                         messages=[{"role": "user", "content": prompt}], **extra)

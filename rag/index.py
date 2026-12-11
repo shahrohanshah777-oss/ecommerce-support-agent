@@ -4,25 +4,48 @@ Run:  python -m rag.index      (rebuilds both collections)
 """
 from __future__ import annotations
 
+import threading
 from functools import lru_cache
 
 import config
 import chromadb
 from chromadb.config import Settings
-from sentence_transformers import SentenceTransformer
 
 from rag.cache import answer_cache
 from rag.chunking import STRATEGIES, chunk_corpus, chunk_document
 
 
+_EMBEDDER_LOCK = threading.Lock()
+
+
+def get_embedder():
+    """The embedding model, loaded once. The lock matters in the deployed service: a
+    startup warm-up thread and the first request could otherwise both load a copy
+    (~150 MB extra on a 512 MB host)."""
+    with _EMBEDDER_LOCK:
+        return _load_embedder()
+
+
 @lru_cache(maxsize=1)
-def get_embedder() -> SentenceTransformer:
-    """Load the embedding model from the local cache; download it only on first use."""
+def _load_embedder():
+    """Load the embedding model from the local cache; download it only on first use.
+
+    sentence_transformers is imported here, not at module top, so that the
+    deployed image (EMBEDDING_BACKEND=onnx) never needs torch installed."""
+    if config.EMBEDDING_BACKEND == "onnx":
+        from rag.onnx_embedder import OnnxEmbedder
+
+        return OnnxEmbedder.load()
+    from sentence_transformers import SentenceTransformer
+
     try:
         return SentenceTransformer(config.EMBED_MODEL, local_files_only=True)
     except OSError:
         print(f"[index] {config.EMBED_MODEL} not cached yet - downloading once (~90 MB)...")
         return SentenceTransformer(config.EMBED_MODEL)
+
+
+get_embedder.cache_clear = _load_embedder.cache_clear  # keep the lru_cache API for tests
 
 
 def embed(texts: list[str]) -> list[list[float]]:

@@ -157,8 +157,13 @@ def _nli_text(text: str) -> str:
 
 
 def entailment_support(sentences: list[str], premises: list[str], known_numbers: set[float]
-                       ) -> list[tuple[str, float, set[float]]]:
-    """(sentence, best P(entailment) over the premises, numbers absent from the evidence)."""
+                       ) -> list[tuple[str, float | None, set[float]]]:
+    """(sentence, best P(entailment) over the premises, numbers absent from the evidence).
+
+    With config.NLI_ADVISORY off (the deployed image) the model is never loaded and
+    the probability is None; the numbers check is unaffected."""
+    if not config.NLI_ADVISORY:
+        return [(s, None, numbers_in(s) - known_numbers) for s in sentences]
     if not sentences or not premises:
         return [(s, 0.0, numbers_in(s) - known_numbers) for s in sentences]
     model = get_nli()
@@ -211,11 +216,17 @@ def check_groundedness(
             continue
         unsupported.append(sentence)
     entailment: dict[str, float] = {}
+    nli_skipped = False
     if semantic and unsupported:
         known = numbers_in(" ".join(context + list(allowed_sentences)) + " " + query)
         premises = premise_units(context, list(allowed_sentences))
         checked, unsupported = entailment_support(unsupported, premises, known), []
         for sentence, prob, missing in checked:
+            if prob is None:  # NLI_ADVISORY off: entailment can't be shown, so a requirement fails closed
+                nli_skipped = True
+                if missing or require_entailment:
+                    unsupported.append(sentence)
+                continue
             entailment[sentence] = prob
             if missing or (require_entailment and prob < config.GROUNDING_MIN_ENTAILMENT):
                 unsupported.append(sentence)
@@ -233,4 +244,8 @@ def check_groundedness(
         return GroundednessResult(passed=True, entailment=entailment,
                                   reason="every sentence is quoted, or reviewer-approved with all its numbers "
                                          "found in the evidence (NLI scores advisory)")
+    if nli_skipped:
+        return GroundednessResult(passed=True,
+                                  reason="every sentence is quoted, or reviewer-approved with all its numbers "
+                                         "found in the evidence (NLI not run: NLI_ADVISORY=false)")
     return GroundednessResult(passed=True, reason="every sentence is backed by retrieved context or order data")
