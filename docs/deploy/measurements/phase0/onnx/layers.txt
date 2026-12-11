@@ -1,0 +1,12 @@
+0B	CMD ["uvicorn" "api.main:app" "--host" "0.0.0.0" "--port" "8000"]
+0B	EXPOSE map[8000/tcp:{}]
+91.8MB	RUN /bin/sh -c python -m rag.index # buildkit
+527kB	COPY . . # buildkit
+1.06GB	RUN /bin/sh -c grep -v '^sentence-transformers' requirements.txt > /tmp/requirements-notorch.txt  && pip install -r /tmp/requirements-notorch.txt hugging
+764B	COPY requirements.txt . # buildkit
+0B	WORKDIR /app
+0B	ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 HF_HOME=/opt/hf MOCK_LLM=true PYTHONPATH=/app/deploy/meas
+0B	CMD ["python3"]
+36B	RUN /bin/sh -c set -eux;  for src in idle3 pip3 pydoc3 python3 python3-config; do   dst="$(echo "$src" | tr -d 3)";   [ -s "/usr/local/bin/$src" ];   [ ! -e
+36.8MB	RUN /bin/sh -c set -eux;   savedAptMark="$(apt-mark showmanual)";  apt-get update;  apt-get install -y --no-install-recommends   dpkg-dev   g++   gcc   g
+0B	ENV PYTHON_SHA256=b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c
