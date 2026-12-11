@@ -112,6 +112,16 @@ def main() -> None:
             break
         time.sleep(0.25)
     result["cold_start_to_health_s"] = round(time.monotonic() - t0, 1) if healthy else None
+    # Images with a readiness endpoint (deploy/Dockerfile): time until it reports ready.
+    if healthy and http("GET", "/ready", timeout=30)[0] != 404:
+        while time.monotonic() - t0 < STARTUP_TIMEOUT_S and state(name)["running"]:
+            try:
+                if http("GET", "/ready", timeout=30)[0] == 200:
+                    result["cold_start_to_ready_s"] = round(time.monotonic() - t0, 1)
+                    break
+            except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+                pass
+            time.sleep(0.25)
     result["memory_after_startup"] = memory(name)
 
     if healthy:

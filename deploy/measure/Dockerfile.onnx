@@ -2,7 +2,7 @@
 #
 # Same app code, same requirements EXCEPT sentence-transformers (and therefore
 # torch, transformers, scikit-learn, scipy). Embeddings come from
-# deploy/measure/onnx_embedder.py through a measurement-only stand-in package
+# rag/onnx_embedder.py through a measurement-only stand-in package
 # (deploy/measure/shim/sentence_transformers) put first on PYTHONPATH, so no
 # application file is changed for this measurement. If the option is adopted,
 # Phase 1 replaces the shim with a proper config flag.
