@@ -57,7 +57,7 @@ Sources: langfuse.com/pricing, langfuse.com/docs/administration/billable-units, 
 | Item | Verified value |
 |---|---|
 | Rate limits shown for `openai/gpt-oss-120b` and `openai/gpt-oss-20b` | 30 RPM, 1K RPD, **8K TPM, 200K TPD** |
-| Caveat | The rate-limits page has Free and Developer tabs, and the text "limits shown below are the base limits for the Developer plan". The extracted table wasn't labelled by tab. The numbers match what this project measured on its free key in Nov 2026 (README), but **confirm on console.groq.com/settings/limits** (needs login) |
+| Confirmed for this account | **2026-12-11, console.groq.com/settings/limits** (Rohan's free account, read after login): `openai/gpt-oss-120b` and `openai/gpt-oss-20b` each **30 RPM, 1K RPD, 8K TPM, 200K TPD**. The public docs page couldn't settle this because the extracted table wasn't labelled Free or Developer |
 | Headers | `x-ratelimit-remaining-tokens` (TPM), `x-ratelimit-remaining-requests` (RPD), `x-ratelimit-reset-*`; `retry-after` only on a 429 |
 | Paid price (for **estimated** cost only) | gpt-oss-120b **$0.33** / 1M input, **$0.71** / 1M output; gpt-oss-20b $0.17 / $0.36 (console.groq.com/docs/models, 2026-12-11) |
 | Card | Upgrading from Free to Developer needs a payment method, which implies Free doesn't (inference) |
