@@ -219,10 +219,13 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - one canary per path through the pipeline, with the eval set's own expected answers: retrieval (Q01), the order tool (Q06) and the injection guardrail (Q14).
 
   Standard library only, so it runs on a bare runner.
-- **The transcript check retries once, from a fresh index.**
-  - On 2026-12-12, 1 of 5 `tests.yml` runs failed: in `transcripts/grounded_answers.txt`, the out-of-scope query's 3rd retrieved chunk was `12_escalation_matrix` (0.255) instead of `11_international_shipping` (0.265).
-  - The PR run on the same commit passed, so this was a retrieval miss in Chroma's approximate (HNSW) index, not a code change. The answer, a refusal, was the same.
-  - It did not reproduce in 18 local rebuilds (fresh and rebuilt in place). `rag/index.py` already records one earlier occurrence.
-  - A failing check now regenerates everything from a freshly built index and checks again. Mock mode is otherwise deterministic, so a real change fails both times, and a flake leaves a warning on the run.
-  - Making the graded retrieval exact (for example, brute-force search) would change graded code, so it is left as an open option.
-
+- **The CI demos start from a fresh index, and the transcript check retries once.**
+  - On 2026-12-12, 2 of 7 `tests.yml` runs failed the transcript check, each time with a different chunk missing from a Chroma search:
+    - the 3rd result of an out-of-scope query in `grounded_answers.txt`;
+    - the top result of a delivery question in `idk_calibration.txt`, where 0.622 `03_delivery_sla` was missing and 0.495 `11_international_shipping` was returned instead.
+  - Other runs of the same commit passed, so this was not a code change.
+  - Both failures followed the same sequence: the test suite built `chroma_db`, then a demo process upserted the same chunks in place, and a later process queried it. Both passed when regenerated from a freshly built index.
+  - The demos now always start from a fresh index, which is how the transcripts are produced on a clean clone. A failing check is still re-run once from a fresh index. Mock mode is otherwise deterministic, so a real change fails both times, and a flake leaves a warning.
+  - This is a hypothesis: neither the in-place sequence nor in-process rebuilds reproduced it locally on Windows (about 20 attempts).
+  - The deployed image always builds its index fresh at image build time, which is the state that passed.
+  - Making the graded retrieval exact (brute-force search) would change graded code, so it is left as an open option.
