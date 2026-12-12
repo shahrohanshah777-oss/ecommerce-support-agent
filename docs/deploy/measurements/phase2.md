@@ -53,7 +53,37 @@ Run `abuse-test.yml` (GitHub Actions run 48952225782, commit `046399c`, 2026-12-
 
 The rate limits don't affect this run: the harness now sends each request from its own client address, as Render's proxy would. The ONNX demo-equivalence job also passed on this commit: every transcript and eval result regenerated identically on Linux with the deployed settings.
 
+## Real mode through the per-request path (live, 2 requests)
+
+`measure-real-mode.yml`, run 48960105038 on commit e9f2a55 ([`phase2/real-mode-per-request/`](phase2/real-mode-per-request/)). This is the production image under Render's free limits (512 MB, 0.1 CPU), configured the way production will be: `MOCK_LLM=true` (default), `REAL_MODE_AVAILABLE=true`, `APP_ENV=staging`. Each `/ask` sent `"mode": "real"` from its own client address, 65 s apart. Approved by Rohan.
+
+| | Request 1 | Request 2 |
+|---|---|---|
+| HTTP status | 200 | 200 |
+| Mode that answered | **real** (`openai/gpt-oss-120b`) | **mock** (fallback) |
+| Pipeline status, grounded | answered, grounded | answered |
+| Latency | 13,764 ms | 15,799 ms (includes the failed real attempt) |
+| Tokens charged by the guard | 13,204 (Groq-reported) | 0 |
+
+- **Request 1 shows the per-request switch works end to end.** A process whose default is mock answered with the real model when asked to.
+- **Request 2 shows the fallback working on a real provider error.**
+  - Groq answered 429: the organisation had used 199,616 of its 200,000 tokens per day.
+  - The service answered in mock, and the log entry for request 2 gives the reason: "LLM did not answer (rate limited; real mode paused for 803 s)".
+  - The guard took the pause from Groq's `retry-after`: `/limits` afterwards showed `cooldown_s: 801`.
+  - The response's `mode`/`mode_note` for request 2 were not kept by this version of the harness, which recorded only latency for later requests. It now keeps them (`warm_ask.detail`).
+- **The guard's ledger:** `/limits` showed 40,000 tokens left before the run and 26,796 after, with 1 real answer.
+- **Memory:** peak 390.3 MiB after both requests, under 512, with no OOM.
+- **Startup:** `docker run` → `/ready` took 74.4 s here, against 44.7 s for the mock footprint run and 46.5 s for Phase 1's real-mode run. Startup under 0.1 CPU varies a lot between runner machines; Phase 3's deploy check must allow for it.
+- **The provider's error text names the Groq organisation ID.** It is not a secret, but it was redacted from the saved log tail, and the harness now redacts it automatically. It does appear in this run's Actions log ("Print results" step).
+
+What this changes:
+
+1. **Something else used about 186,000 tokens of the organisation's daily quota.** Groq's count was 199,616 at 09:57 UTC. This repository's workflows made only 3 real requests in the previous 24 hours: 2 in run 48942629231, and request 1 here. The rest came from outside these workflows: the same organisation used elsewhere. The release eval (about 140,000 tokens) only fits if the organisation's quota is otherwise idle.
+2. **Groq's daily limit is a rolling window.** It is not reset at midnight: the 429 said "try again in 13m23s" at 09:57 UTC. Groq sends no tokens-per-day header, so remaining daily quota can't be read before a run. Phase 3's quota check has to be designed around that.
+3. **One real answer cost 13,204 tokens,** about twice the README's 4,000–6,800. It is one request, so this is not a new average. But at that size, the 40,000-token demo budget allows about 3 real answers a day, not 6–10.
+   - The guard reserves 8,500 tokens before a real answer and charges the reported usage afterwards.
+   - Because only one real answer runs at a time, it can exceed its budget by at most one request's overrun.
+
 ## Not tested yet
 
-- **A real-mode answer through the per-request path** (`"mode": "real"` with `REAL_MODE_AVAILABLE=true`). The unit tests cover the guard and the fallback with a stand-in for the LLM. A live run spends quota, so it needs Rohan's approval.
 - **Which X-Forwarded-For entry Render's proxy appends.** This will be checked on the staging service in Phase 3.

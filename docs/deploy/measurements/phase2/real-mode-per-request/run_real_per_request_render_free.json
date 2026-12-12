@@ -1,0 +1,102 @@
+{
+  "label": "production-real",
+  "profile": "render-free",
+  "docker_args": [
+    "--memory=512m",
+    "--memory-swap=512m",
+    "--cpus=0.1"
+  ],
+  "env_passed": [
+    "GROQ_API_KEY"
+  ],
+  "env_set": [
+    "MOCK_LLM=true",
+    "REAL_MODE_AVAILABLE=true",
+    "APP_ENV=staging"
+  ],
+  "cold_start_to_health_s": 74.2,
+  "ready_last_body": {
+    "status": "ready",
+    "checks": {
+      "index": "ok",
+      "embedding_model": "ok",
+      "llm_settings": "ok"
+    },
+    "warm_up": {
+      "attempts": 1,
+      "seconds": 6.0
+    }
+  },
+  "cold_start_to_ready_s": 74.4,
+  "ready_last_status": 200,
+  "memory_after_startup": {
+    "cgroup_current_mb": 345.6,
+    "cgroup_peak_mb": 366.5,
+    "cgroup_anon_mb": 334.9,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 415.1,
+    "process_peak_rss_mb": 423.7
+  },
+  "limits_before": {
+    "available": true,
+    "day_utc": "2026-12-12",
+    "daily_token_budget": 40000,
+    "tokens_left_today": 40000,
+    "real_answers_today": 0,
+    "per_client_per_day": 2,
+    "busy": false,
+    "cooldown_s": 0,
+    "left_for_you_today": 2
+  },
+  "first_ask": {
+    "status": 200,
+    "latency_ms": 13763.6,
+    "pipeline_status": "answered",
+    "answer_chars": 68,
+    "mode": "real",
+    "mode_requested": "real",
+    "mode_note": null,
+    "llm_model": "openai/gpt-oss-120b",
+    "grounded": true
+  },
+  "memory_after_first_ask": {
+    "cgroup_current_mb": 361.3,
+    "cgroup_peak_mb": 370.2,
+    "cgroup_anon_mb": 349.3,
+    "cgroup_file_mb": 1.1,
+    "process_rss_mb": 444.2,
+    "process_peak_rss_mb": 444.2
+  },
+  "warm_ask": {
+    "requests": 1,
+    "ok": 1,
+    "p50_ms": 15799.4,
+    "p95_ms": 15799.4,
+    "max_ms": 15799.4
+  },
+  "memory_after_2_asks": {
+    "cgroup_current_mb": 387.1,
+    "cgroup_peak_mb": 390.3,
+    "cgroup_anon_mb": 374.8,
+    "cgroup_file_mb": 1.1,
+    "process_rss_mb": 470.4,
+    "process_peak_rss_mb": 470.4
+  },
+  "limits_after": {
+    "available": true,
+    "day_utc": "2026-12-12",
+    "daily_token_budget": 40000,
+    "tokens_left_today": 26796,
+    "real_answers_today": 1,
+    "per_client_per_day": 2,
+    "busy": false,
+    "cooldown_s": 801,
+    "left_for_you_today": 2
+  },
+  "final_state": {
+    "running": true,
+    "oom_killed": false,
+    "exit_code": 0
+  },
+  "log_tail": "LM did not answer (rate limited; real mode paused for 803 s).\", \"real_tokens\": 0}\n{\"@timestamp\": \"2026-12-12T09:57:13.516+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"http_request\", \"trace_id\": \"f46ce7c958194617af5b67a5aa3f5e45\", \"latency_ms\": 0.9, \"method\": \"GET\", \"path\": \"/limits\", \"status_code\": 200}\nERROR:root:OpenAI API call failed: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199616, Requested 2243. Please try again in 13m23.088s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}\nERROR:root:OpenAI API call failed: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199613, Requested 2243. Please try again in 13m21.792s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}\nERROR:root:OpenAI API call failed: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199613, Requested 2243. Please try again in 13m21.792s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}\nERROR:root:OpenAI API call failed: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199609, Requested 2249. Please try again in 13m22.656s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}\nERROR:root:OpenAI API call failed: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199609, Requested 2249. Please try again in 13m22.656s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}\nERROR:crewai.flow.runtime:Error executing listener call_llm_and_parse: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199609, Requested 2249. Please try again in 13m22.656s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}\n"
+}
