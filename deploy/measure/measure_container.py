@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import subprocess
 import time
@@ -188,6 +189,8 @@ def main() -> None:
                                   "p50_ms": round(statistics.median(lat), 1) if lat else None,
                                   "p95_ms": pct(lat, 0.95) if lat else None,
                                   "max_ms": max(lat) if lat else None}
+            if args.ask_mode:  # which mode answered each request, and why not the one asked for
+                result["warm_ask"]["detail"] = warm
             result[f"memory_after_{args.asks}_asks"] = memory(name)
             if args.ask_mode:
                 # Tokens the guard charged = provider-reported usage (or the reserve if none).
@@ -213,7 +216,8 @@ def main() -> None:
 
     result["final_state"] = state(name)
     logs = subprocess.run(["docker", "logs", "--tail", "15", name], capture_output=True, text=True)
-    result["log_tail"] = (logs.stdout + logs.stderr)[-3000:]
+    # Provider errors quote the account's organisation ID: not a secret, but not ours to publish.
+    result["log_tail"] = re.sub(r"org_[A-Za-z0-9]+", "org_[redacted]", (logs.stdout + logs.stderr)[-3000:])
     sh("docker", "rm", "-f", name, check=False)
 
     with open(args.out, "w") as f:
