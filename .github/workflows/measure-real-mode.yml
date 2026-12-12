@@ -1,7 +1,13 @@
 name: measure-real-mode
 
-# Phase 1: memory and latency of the production image in REAL-LLM mode
-# (MOCK_LLM=false, Groq gpt-oss-120b), under Render's free limits (512 MB, 0.1 CPU).
+# Memory and latency of the production image in REAL-LLM mode (Groq gpt-oss-120b),
+# under Render's free limits (512 MB, 0.1 CPU).
+#
+# Phase 1 ran it with MOCK_LLM=false (whole process real). Phase 2 runs it the way
+# production will: MOCK_LLM=true stays the default, REAL_MODE_AVAILABLE=true, and
+# each /ask asks for "mode": "real", so the answer goes through the per-request
+# switch and the quota guard. The run records which mode answered and the guard's
+# /limits before and after (tokens charged = Groq-reported usage).
 #
 # Spends Groq free-tier quota: exactly 2 real /ask requests, about 4,000-6,800
 # tokens each (README), out of 200,000 tokens/day. They are sent 65 s apart
@@ -44,15 +50,16 @@ jobs:
       - name: Install the measurement client
         run: pip install websockets==17.3
 
-      - name: Measure real-LLM mode under Render free limits (2 real requests)
+      - name: Measure per-request real mode under Render free limits (2 real requests)
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
           if [ -z "$GROQ_API_KEY" ]; then echo "::error::GROQ_API_KEY is not set in environment real-llm"; exit 1; fi
           python deploy/measure/measure_container.py measure:production --label production-real \
             --profile render-free --asks 2 --no-websocket --pause-s 65 \
-            --pass-env GROQ_API_KEY --set-env MOCK_LLM=false --set-env APP_ENV=staging \
-            --out out/run_real_render_free.json
+            --pass-env GROQ_API_KEY --set-env MOCK_LLM=true --set-env REAL_MODE_AVAILABLE=true \
+            --set-env APP_ENV=staging --ask-mode real \
+            --out out/run_real_per_request_render_free.json
 
       - name: Print results
         if: always()
