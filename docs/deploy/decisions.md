@@ -150,3 +150,49 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - `Strict-Transport-Security` in staging and production.
 - **Real mode is off in the image (`REAL_MODE_AVAILABLE=false`).** The production service turns it on in Phase 3. Staging leaves it off, because it shares the Groq organisation's quota (Groq's limits apply per organisation).
 - **`GET /limits`** reports the limits and today's real-mode quota (tokens left, answers left for the caller), for the chat page's note in Phase 6.
+
+## 2026-12-12: Phase 3 (CI/CD with eval-gated releases)
+
+### Made (routine)
+
+- **The PR gate is two workflows:** `ci.yml` (new) and `tests.yml` (extended, not replaced). `tests.yml` keeps running the test suite and every demo in the graded environment (torch). It now also runs `deploy/check_transcripts.py`, so a PR that changes any transcript or committed eval result fails. Before, the demos were regenerated but never compared.
+- **The mock eval gate runs inside the image the PR builds,** not in a developer environment, so it scores what would ship: ONNX embeddings and the deployed pins.
+  - The gate's code and baseline are mounted read-only from the PR's checkout; nothing is added to the image.
+  - The committed graded results (`eval/results_testset.json`, `eval/results_v2_after.json`) come from the torch environment. Phase 1's equivalence job showed the ONNX image reproduces them exactly, so the baseline is those results.
+  - A test checks that `deploy/eval_gate/baseline_mock.json` equals them.
+- **The gate compares every score, not just the averages.** It checks the 4 averages of each set and the 4 scores of every query (30 queries), plus the query text.
+  - Mock mode is deterministic, so any difference is real.
+  - A drop fails.
+  - An improvement also fails until the baseline is updated in the same PR (`python -m deploy.eval_gate.mock_gate --from-results --write deploy/eval_gate/baseline_mock.json`, after regenerating the results). Otherwise the baseline would drift below the code, and a later regression back to the old score would pass.
+  - A reworded or removed query fails, so the test set can't be made easier unnoticed.
+- **Lint: ruff 0.17.7, rule set pinned in `ruff.toml`** (pyflakes and pycodestyle's error-level checks).
+  - Ruff 0.17's own defaults flag 122 issues, almost all style (import order, typing syntax).
+  - Fixing those would mean editing graded code. Leaving the defaults unpinned would also change what the gate means at each ruff upgrade.
+  - The one real finding is an f-string without placeholders in a graded demo, harmless and in a file whose output is a committed transcript. It is ignored for that file only.
+- **Scanners are release binaries checked against SHA-256 sums pinned in the workflow** (Trivy 0.77.0, gitleaks 8.30.1), not third-party actions.
+  - A tag can be moved to different code; a checksum can't.
+  - Both sums were taken from the projects' own release checksum files on 2026-12-12.
+  - `gitleaks-action@v2` stopped working on 2026-09-16, according to its README.
+- **gitleaks scans the whole history** with `--redact`, so a finding shows where, never the secret. A local run on 2026-12-12 found no leaks in 33 commits.
+- **pip-audit audits the image's own `pip freeze`**, the exact versions that ship, with `--no-deps --disable-pip`.
+  - pip-audit reports no severity, so it fails on any known vulnerability. That is stricter than "high or critical".
+  - The graded `requirements.txt` (torch environment) doesn't ship and isn't audited.
+- **Trivy: HIGH and CRITICAL fail, but only when a fixed version exists (`--ignore-unfixed`).**
+  - An unfixed OS-package finding can't be acted on by an upgrade. It arrives with the pinned base image, and moving the base image's digest is how it gets fixed.
+  - Unfixed Python findings are still caught by pip-audit.
+  - Trivy runs with `--scanners vuln`; secrets are gitleaks' job.
+- **Accepted findings: `deploy/security/allowlist.toml`.**
+  - Each entry has every ID of the advisory, the package and version, a reason a reviewer can check, and a review date.
+  - After the review date the pipeline fails until someone re-checks the entry.
+  - The pipeline warns when the image's version of an allow-listed package changes.
+  - The first 8 entries:
+    - chromadb 1.5.9: 4 advisories, all in Chroma's HTTP server and its auth, which the app doesn't run. It uses an in-process `PersistentClient`.
+    - orjson 3.13.0: 4 advisories. The app never calls orjson. chromadb imports it only in its HTTP client and server modules, and langsmith tracing isn't configured.
+    - Neither package has a fixed release (both are the latest on PyPI, checked 2026-12-12). Review by 2027-01-31.
+- **The summary** (eval table, image size, scan results) goes to the run page and to one PR comment, which is updated on each push. Only that job has `pull-requests: write`; all others have `contents: read`.
+- **The runtime image installs Debian's security updates (`apt-get upgrade`) at build time.**
+  - The first CI run found 9 HIGH CVEs with Debian fixes: glibc, OpenSSL and zstd.
+  - The pinned `python:3.12-slim` digest was already the newest on Docker Hub (updated 2026-11-28), so bumping the digest couldn't fix them.
+  - The base digest still pins Python and the Debian release. The upgrade only adds security updates.
+  - An image is built once per commit and deployed by digest, so the upgrade doesn't make deployments drift. Two builds of the same commit on different days may differ, which is why we never rebuild to deploy.
+  - The eval gate runs inside the upgraded image, so a library update that changed answers would be caught.
