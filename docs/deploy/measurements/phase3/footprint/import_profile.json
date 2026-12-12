@@ -1,0 +1,90 @@
+[
+  {
+    "step": "python interpreter",
+    "seconds": 0.0,
+    "rss_mb": 16.1,
+    "delta_mb": 0.0,
+    "peak_mb": 16.2
+  },
+  {
+    "step": "import config (telemetry off)",
+    "seconds": 0.02,
+    "rss_mb": 16.7,
+    "delta_mb": 0.5,
+    "peak_mb": 16.7
+  },
+  {
+    "step": "import fastapi + pydantic",
+    "seconds": 0.41,
+    "rss_mb": 45.1,
+    "delta_mb": 28.4,
+    "peak_mb": 49.4
+  },
+  {
+    "step": "import chromadb",
+    "seconds": 0.4,
+    "rss_mb": 86.1,
+    "delta_mb": 41.0,
+    "peak_mb": 86.1
+  },
+  {
+    "step": "import sentence_transformers (torch)",
+    "skipped": "not installed (sentence_transformers)"
+  },
+  {
+    "step": "import crewai",
+    "seconds": 1.22,
+    "rss_mb": 181.3,
+    "delta_mb": 95.2,
+    "peak_mb": 181.3
+  },
+  {
+    "step": "import autogen_agentchat + autogen_ext.openai",
+    "seconds": 0.05,
+    "rss_mb": 187.9,
+    "delta_mb": 6.6,
+    "peak_mb": 187.9
+  },
+  {
+    "step": "import langchain_core",
+    "seconds": 0.0,
+    "rss_mb": 187.9,
+    "delta_mb": 0.0,
+    "peak_mb": 187.9
+  },
+  {
+    "step": "import api.main (whole app, nothing loaded yet)",
+    "seconds": 0.5,
+    "rss_mb": 228.5,
+    "delta_mb": 40.6,
+    "peak_mb": 228.5
+  },
+  {
+    "step": "load embedding model + 1 encode",
+    "seconds": 0.15,
+    "rss_mb": 367.0,
+    "delta_mb": 138.5,
+    "peak_mb": 398.6
+  },
+  {
+    "step": "open Chroma index (both collections)",
+    "seconds": 0.07,
+    "rss_mb": 393.8,
+    "delta_mb": 26.8,
+    "peak_mb": 398.6
+  },
+  {
+    "step": "one mock pipeline.handle() request",
+    "seconds": 0.11,
+    "rss_mb": 406.3,
+    "delta_mb": 12.5,
+    "peak_mb": 406.3
+  },
+  {
+    "step": "10 more mock requests (distinct sessions)",
+    "seconds": 0.84,
+    "rss_mb": 473.4,
+    "delta_mb": 67.1,
+    "peak_mb": 481.1
+  }
+]
