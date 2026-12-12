@@ -1,0 +1,34 @@
+{
+ "ArtifactName": "ci:candidate",
+ "CreatedAt": "2026-12-12T10:46:31.540885028Z",
+ "Trivy": "0.77.0",
+ "Metadata": {
+  "OS": {
+   "Family": "debian",
+   "Name": "13.8"
+  },
+  "ImageID": "sha256:b9428c776f207b0887c5b781a2107d880990b41e6094d2eb872e8422969ef254"
+ },
+ "Results": [
+  {
+   "Target": "ci:candidate (debian 13.8)",
+   "Type": "debian",
+   "Vulnerabilities": []
+  },
+  {
+   "Target": "Python",
+   "Type": "python-pkg",
+   "Vulnerabilities": []
+  },
+  {
+   "Target": "opt/venv/bin/uv",
+   "Type": "rustbinary",
+   "Vulnerabilities": []
+  },
+  {
+   "Target": "opt/venv/bin/uvx",
+   "Type": "rustbinary",
+   "Vulnerabilities": []
+  }
+ ]
+}
