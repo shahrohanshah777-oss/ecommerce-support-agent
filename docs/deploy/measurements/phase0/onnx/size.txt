@@ -1,0 +1,3 @@
+uncompressed_bytes=1272345196
+gzip_bytes=518807656
+base_image=

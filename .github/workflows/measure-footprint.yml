@@ -1,0 +1,149 @@
+name: measure-footprint
+
+# Measurements behind docs/deploy/measurements/ (Phase 0 and Phase 1).
+#
+# Job "measure" builds candidate images and measures each one the way a free host
+# would run it: image size, largest layers, memory by startup step, cold start to
+# a passing /health (and /ready), memory and latency for mock /ask and a WebSocket
+# chat, both unconstrained and under Render's free limits (512 MB, 0.1 CPU).
+#   baseline   : the app as it was at the start (CPU torch + sentence-transformers)
+#   onnx       : Phase 0 torch-free prototype
+#   production : deploy/Dockerfile, the image that is actually deployed
+#
+# Job "onnx-demo-equivalence" installs the deployed image's exact pins on Linux and
+# regenerates every demo transcript and eval result with EMBEDDING_BACKEND=onnx (and
+# the image's onnxruntime settings), then diffs them against the committed files:
+# the proof that the deployed embedder leaves retrieval, the IDK calibration and
+# both eval sets unchanged.
+#
+# Measurement only: nothing is pushed or deployed, no secrets are used.
+
+on:
+  push:
+    branches: [production-deployment]
+    paths:
+      - "deploy/**"
+      - "rag/onnx_embedder.py"
+      - "api/production.py"
+      - "api/settings.py"
+      - ".github/workflows/measure-footprint.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read  # checkout only
+
+concurrency:
+  group: measure-footprint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            dockerfile: deploy/measure/Dockerfile.baseline
+          - variant: onnx
+            dockerfile: deploy/measure/Dockerfile.onnx
+          - variant: production
+            dockerfile: deploy/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Runner facts
+        run: |
+          mkdir -p out && chmod a+w out  # the production image writes as a non-root user
+          { echo "runner: $(nproc) vCPU, $(free -m | awk '/Mem:/{print $2}') MB RAM"
+            echo "kernel: $(uname -r)"
+            echo "docker: $(docker version --format '{{.Server.Version}}')"
+            echo "cgroup: $(stat -fc %T /sys/fs/cgroup)"
+            echo "commit: ${{ github.sha }}"
+          } | tee out/runner.txt
+
+      - name: Build image (timed)
+        run: |
+          start=$(date +%s)
+          docker build -f ${{ matrix.dockerfile }} -t measure:${{ matrix.variant }} \
+            --build-arg GIT_SHA=${{ github.sha }} --build-arg BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ) .
+          echo "build_seconds=$(( $(date +%s) - start ))" | tee out/build.txt
+
+      - name: Image size and largest layers
+        run: |
+          img=measure:${{ matrix.variant }}
+          echo "uncompressed_bytes=$(docker image inspect -f '{{.Size}}' $img)" | tee out/size.txt
+          # Approximates what a registry stores and a host downloads (gzip'd layers).
+          echo "gzip_bytes=$(docker save $img | gzip -1 | wc -c)" | tee -a out/size.txt
+          docker history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' $img | head -14 | cut -c1-160 | tee out/layers.txt
+          docker run --rm $img pip list --format=freeze > out/pip-freeze.txt
+          docker run --rm $img sh -c 'du -sh /usr/local/lib/python3.12/site-packages /opt/venv /opt/hf /app/chroma_db 2>/dev/null' | tee out/du.txt
+          docker run --rm $img sh -c 'du -s /usr/local/lib/python3.12/site-packages/* /opt/venv/lib/python3.12/site-packages/* 2>/dev/null | sort -rn | head -15' | tee out/site-packages-top.txt
+          docker run --rm $img id | tee out/user.txt
+
+      - name: Memory by startup step
+        run: |
+          nli=""
+          if [ "${{ matrix.variant }}" = "baseline" ]; then nli="--nli"; fi
+          # The measurement scripts are mounted in: the production image doesn't ship them.
+          docker run --rm -v "$PWD/out:/out" -v "$PWD/deploy:/app/deploy:ro" measure:${{ matrix.variant }} \
+            python -m deploy.measure.import_profile $nli --out /out/import_profile.json
+
+      - name: Install the measurement client
+        run: pip install websockets==17.3
+
+      - name: Measure unconstrained
+        run: python deploy/measure/measure_container.py measure:${{ matrix.variant }} --label ${{ matrix.variant }} --profile unconstrained --out out/run_unconstrained.json
+
+      - name: Measure under Render free limits (512 MB, 0.1 CPU)
+        run: python deploy/measure/measure_container.py measure:${{ matrix.variant }} --label ${{ matrix.variant }} --profile render-free --out out/run_render_free.json
+
+      - name: ONNX vs torch equivalence on Linux (deployed onnxruntime settings)
+        if: matrix.variant == 'baseline'
+        run: |
+          docker run --rm -v "$PWD/out:/out" -e ONNX_THREADS=1 -e ONNX_MEM_ARENA=false measure:baseline \
+            python -m deploy.measure.check_onnx_equivalence --out /out/onnx_equivalence_linux.json
+
+      - name: Print all results (kept in the log as well as the artifact)
+        if: always()
+        run: |
+          for f in out/*; do echo "===== $f"; cat "$f"; echo; done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: measurements-${{ matrix.variant }}
+          path: out/
+          retention-days: 30
+
+  onnx-demo-equivalence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      MOCK_LLM: "true"
+      EMBEDDING_BACKEND: onnx
+      ONNX_THREADS: "1"          # the deployed image's settings (deploy/Dockerfile)
+      ONNX_MEM_ARENA: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the deployed image's exact dependencies (no torch)
+        run: |
+          pip install -r deploy/requirements-deploy.txt -c deploy/constraints-deploy.txt
+          ! pip show torch sentence-transformers
+
+      - name: Download the pinned ONNX model
+        run: python -m rag.onnx_embedder --download
+
+      - name: Regenerate every transcript and eval result with the ONNX embedder
+        run: python run_all_demos.py
+
+      - name: Diff against the committed transcripts and eval results
+        # Masks only what differs on every run by design (generation time, trace IDs,
+        # ports, timings); everything else must be byte-for-byte identical.
+        run: python deploy/check_transcripts.py

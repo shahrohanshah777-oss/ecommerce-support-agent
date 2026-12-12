@@ -1,0 +1,38 @@
+{
+  "label": "baseline",
+  "profile": "render-free",
+  "docker_args": [
+    "--memory=512m",
+    "--memory-swap=512m",
+    "--cpus=0.1"
+  ],
+  "cold_start_to_health_s": 65.4,
+  "memory_after_startup": {
+    "cgroup_current_mb": 490.8,
+    "cgroup_peak_mb": 494.0,
+    "cgroup_anon_mb": 471.5,
+    "cgroup_file_mb": 0.9,
+    "process_rss_mb": 670.6,
+    "process_peak_rss_mb": 670.6
+  },
+  "first_ask": {
+    "status": 200,
+    "latency_ms": 3194.1,
+    "pipeline_status": "answered"
+  },
+  "memory_after_first_ask": {
+    "cgroup_current_mb": 501.5,
+    "cgroup_peak_mb": 512.0,
+    "cgroup_anon_mb": 496.7,
+    "cgroup_file_mb": 0.1,
+    "process_rss_mb": 777.6,
+    "process_peak_rss_mb": 780.0
+  },
+  "error": "RemoteDisconnected: Remote end closed connection without response",
+  "final_state": {
+    "running": false,
+    "oom_killed": true,
+    "exit_code": 137
+  },
+  "log_tail": "INFO:     172.17.0.1:39258 - \"GET /health HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:39262 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:48996 - \"POST /ask HTTP/1.1\" 200 OK\n/app/pipeline.py:115: LangChainDeprecationWarning: RunnableWithMessageHistory is deprecated. Use LangGraph's built-in persistence instead.\n  _chain = build_memory_chain(_respond)\nINFO:     Started server process [1]\nINFO:     Waiting for application startup.\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)\n/app/memory.py:30: LangChainDeprecationWarning: The class `InMemoryChatMessageHistory` was deprecated in LangChain 1.6.4 and will be removed in 2.0.0 See the short-term memory documentation for recommended alternatives: https://docs.langchain.com/oss/python/langchain/short-term-memory\n  return _SESSIONS.setdefault(session_id, InMemoryChatMessageHistory())\n\nLoading weights:   0%|          | 0/103 [00:00<?, ?it/s]\nLoading weights: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 103/103 [00:00<00:00, 1096.23it/s]\n"
+}

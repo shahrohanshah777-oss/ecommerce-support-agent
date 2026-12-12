@@ -1,0 +1,221 @@
+# Deployment decisions log
+
+One entry per decision: date, what was decided, why. Proposals are marked with the date Rohan approved them. Numbers come from [`measurements/`](measurements/) or [`free_tier_limits.md`](free_tier_limits.md).
+
+## 2026-12-11: Phase 0
+
+### Made (routine)
+
+- **Measure on a GitHub Actions Linux runner, not locally.** Docker isn't installed on the development laptop, and the deploy target is Linux anyway. `measure-footprint.yml` builds the candidate images and measures them with Docker resource limits that mimic the host.
+- **ONNX model file: the official full-precision `onnx/model.onnx`** from the same pinned revision (`1110a243…`) the app's torch weights come from. The optimised (`model_O1`–`O4`) and quantised variants were not used, because they change the numbers and the goal is identical retrieval.
+- **Pin the embedding model revision** (`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, today's `main`), so a future upstream change can't silently alter retrieval in a rebuilt image.
+- **Deploy by digest through Render's deploy hook (`imgURL=…@sha256:…`), not the REST API.** The hook needs no API key, so there's one fewer secret. Render's `PATCH /services` endpoint lists a 402 "payment information" response, which we avoid. The deploy is confirmed by polling the app's own `/version` until it reports the expected **git SHA**. *Corrected in Phase 1:* this originally said "digest", but a container can't know its own image digest and Render exposes none. Each commit is built exactly once and its SHA → digest mapping is recorded at build time, so the SHA identifies the digest.
+- **Rollback redeploys a recorded digest through the same hook.** It doesn't use Render's dashboard rollback, which on the free tier only reaches "the two most recent previous deploys".
+
+### Approved by Rohan on 2026-12-11 (proposed the same day)
+
+**P1. Host: Render free web service.**
+It's the only verified no-card option that runs a prebuilt image by digest, can be deployed from CI (deploy hook), supports WebSockets, and has enough RAM.
+- Railway Free (0.5 GB) is the fallback, but its image deploys and API weren't confirmed.
+- SnapDeploy can't be woken by CI or uptime checks and has no WebSockets on free.
+- Zeabur has no webhooks or API on free.
+- Back4App gives only 256 MB.
+- Koyeb and Fly.io need a card. Hugging Face Docker Spaces need PRO.
+
+Accepted costs: it sleeps after 15 minutes idle (about one minute to wake, plus the app's 33.5 s measured start at 0.1 CPU); one instance; restarts at any time; Render says free instances are not for production. Whether signup asks for a card was not confirmed by the docs. **Update 2026-12-11:** Rohan created the account with no card requested.
+
+**P2. Deployed image: torch-free embeddings, NLI off.**
+The image as it is today is OOM-killed under 512 MiB on its second request. The torch-free variant peaks at 362 MiB (cgroup) or 451 MiB (process RSS). The ONNX embedder gives identical retrieval and generation on all 65 queries (both OSes).
+
+Implementation (Phase 1), additive with defaults that keep today's behaviour:
+- `EMBEDDING_BACKEND=sentence-transformers` stays the default, so dev, tests and transcripts are unchanged. The production image sets `onnx`.
+- `NLI_ADVISORY=true` stays the default. The image sets `false`, and real-mode responses then record "NLI not run" instead of advisory scores.
+
+This needs **two small edits to existing code**, both unavoidable to keep torch out of the image:
+- `rag/index.py` must import `sentence_transformers` inside `get_embedder()` instead of at module top.
+- The NLI call must be skippable.
+
+Tests and transcripts will be shown unchanged. Before adoption, Phase 1 reruns the retrieval eval, the IDK calibration and both eval sets with `onnx` and diffs them against the committed results.
+
+**P3. Staging: a hosted Render service, plus an ephemeral container for the real-LLM eval.**
+- **Hosted staging** is a second free Render service from the same image digest. It has the same 512 MiB / 0.1 CPU limits as production, so memory or startup regressions show up there first. Main-branch deploys go there and are smoke-tested.
+- **The release real-LLM eval runs the same digest in a `docker run` container on the CI runner.** The eval harness needs internal evidence (retrieved text, dataset records) that the public API deliberately doesn't return, and 0.1 CPU would add nothing but time.
+
+Free-tier cost of two services: both sleep when idle, and the 750 instance-hours are shared per workspace. Staging is awake only around deploys.
+
+Trade-off: the eval exercises the digest, not the staging URL. The smoke tests cover the hosted staging service.
+
+**P4. Production default mode: mock.**
+Mock answers in about 3.3 s at 0.1 CPU (p50). Real mode is available per request under the quota guard, and every response says which mode answered.
+
+**P5. Real-LLM quota arithmetic (gpt-oss-120b; Groq free tier 200,000 tokens per model per day, confirmed on the account's limits page on 2026-12-11).**
+
+| Item | Tokens/day |
+|---|---|
+| Groq daily limit | 200,000 |
+| One full release eval (measured, README) | ~140,000 |
+| Safety margin (run-to-run variation; 1 eval ≠ exactly 140k) | 20,000 |
+| **Real-mode demo budget** = 200,000 − 140,000 − 20,000 | **40,000** |
+
+At 3,978–6,752 tokens per real request (README), that's about **6–10 real answers a day**. After that, requests fall back to mock and say so. At most one real eval per day. Alternative, not recommended: send demo traffic to gpt-oss-20b, which has its own 200k quota. That frees the eval completely, but the demo would then run a different model from the one the release gate measures.
+
+## 2026-12-11: Phase 1 (production container)
+
+- **The deployed entry point wraps the graded app instead of editing it.** `api/production.py` imports the unchanged `api.main.app`, validates the configuration first, and adds `/ready` and `/version`. `uvicorn api.production:app` is the image's command; demos and tests keep using `api.main`.
+- **Configuration is validated with pydantic-settings** (`api/settings.py`). Behaviour still comes from `config.py`, which reads the same variables. The settings layer adds strict checks:
+  - `MOCK_LLM` must be exactly `true` or `false`. `config.py` treats anything else as real mode, so a typo like `yes` would silently call the paid-tier API;
+  - real mode needs its key; `ADMIN_TOKEN` must be at least 32 characters; Langfuse keys come in pairs;
+  - staging and production must use the ONNX backend.
+
+  Error messages name the variable but never echo its value (`hide_input_in_errors`, plus our own formatting), so a mistyped secret can't land in host logs.
+- **Three existing files changed, all behaviour-preserving by default:**
+  - `rag/index.py`: `sentence_transformers` is imported lazily, and an `EMBEDDING_BACKEND` switch is added;
+  - `guardrails.py`: `NLI_ADVISORY=false` skips the NLI model but keeps the numbers check. A check that *requires* entailment fails closed;
+  - `llm/providers.py`: `LLM_TIMEOUT_S` is passed to the three clients only when set.
+
+  `config.py` gains the matching variables with today's defaults. Evidence: the full test suite, and `deploy/check_transcripts.py` after `run_all_demos.py`, both with default settings and with the deployed ONNX settings.
+- **Transcript comparison masks only what changes by design:** the `# Generated:` timestamp in every transcript, random trace IDs, the demo server's loopback port, and millisecond timings (`deploy/check_transcripts.py`). A planted one-word change was caught.
+- **Logs go to stdout via `NYKAA_REQUEST_LOG=/dev/stdout`.** That's the existing override, so no logging code changed. Uvicorn's own access log is off, so each request appears once, as masked JSON with its `trace_id`.
+- **Readiness warms the model up.** At startup a background thread loads the embedding model and opens the index; `/ready` returns 503 until that's done. **Render's health check path will be `/ready`**, so a new deploy takes traffic only once it can answer, and a deploy whose model fails to load never goes live. `/health` stays the plain liveness check.
+- **Image layout:**
+  - builder and runtime stages, base image pinned by digest;
+  - dependencies in `/opt/venv` from `deploy/requirements-deploy.txt` (same pins as `requirements.txt` minus `sentence-transformers` and `pytest`; a test guards drift) plus `deploy/constraints-deploy.txt` (the measured Linux freeze);
+  - only application directories copied (no tests, demos, transcripts or docs);
+  - model and index baked in, non-root user (uid 10001), `HF_HUB_OFFLINE=1`.
+- **Uvicorn settings:**
+  - 1 worker (memory);
+  - `--proxy-headers --forwarded-allow-ips='*'`: the client IP is needed for per-IP rate limits, and the container is reachable only through the host's proxy. **Corrected in Phase 2:** uvicorn then uses the client-writable first entry, so the limits don't rely on it (see below);
+  - `--timeout-graceful-shutdown 25`;
+  - port from `$PORT`, which Render sets.
+- **Real-mode timeouts in the image:** `LLM_MAX_RETRIES=2`, `LLM_TIMEOUT_S=60` (the laptop default stays 8 retries and SDK timeouts). One request can't hold a worker thread for many minutes; Phase 2's quota guard decides what happens on 429s.
+- **onnxruntime in the image: `ONNX_THREADS=1`, `ONNX_MEM_ARENA=false`.** With 0.1 CPU, more threads only contend for the same CPU quota. Turning the memory arena off is meant to cut the embedder's +155 MiB (Phase 0); whether it does is measured in `measurements/phase1.md`. Equivalence is checked with exactly these settings.
+
+## 2026-12-12: Phase 2 (hardening for the public internet)
+
+### Approved by Rohan on 2026-12-12
+
+**Real-mode quota guard: an in-memory budget plus per-client caps.** The daily budget (40,000 tokens, P5) is counted inside the app.
+- Groq's response headers report tokens per *minute* and requests per *day*, never tokens per day, and Groq has no usage API (rate-limits page, read 2026-12-12). So the count can't be read back from Groq.
+- Render's free instance forgets the count when it sleeps after 15 idle minutes or restarts. Someone could use the budget, wait, and use it again.
+- Accepted, with these limits:
+  - 2 real answers per client per day;
+  - one real answer at a time;
+  - a real answer starts only if a worst-case one (`TOKEN_BUDGET` = 8,500 tokens) still fits;
+  - after a 429, real mode pauses for Groq's `retry-after` (60 s if the header is missing).
+- Worst case: Groq's own daily limit runs out, the release eval (Phase 3) finds no quota and **fails closed**, and a release waits a day. Nothing unsafe ships.
+- Rejected alternatives:
+  - demo traffic on gpt-oss-20b (a different model from the one the gate measures);
+  - an access code for real mode (casual visitors couldn't try it);
+  - an external counter store (a new account, secret and network dependency).
+
+### Made (routine)
+
+- **The production app is built from `api/main.py`'s pieces, not by modifying `api.main.app`.** Phase 1 added `/ready` and `/version` to the graded app object itself. Now `api/production.py` builds its own FastAPI app:
+  - it reuses the graded routes (`/health`) and the graded request-logging middleware unchanged;
+  - it adds hardened `/ask`, `/add-document` and `/ws/chat/{id}`, which call the same `pipeline.handle`, `to_response` and `add_document`.
+
+  Tests or demos that import `api.main` see exactly the old app, even in the same process.
+- **Per-request mode uses a context variable behind `config.MOCK_LLM`.**
+  - Every LLM call site reads `config.MOCK_LLM` when it runs. `api/hardening.py` swaps the `config` module's class for a subclass whose `MOCK_LLM` property reads a context variable. Python documents this under "Customizing module attribute access".
+  - A real-mode request sets the variable only for itself. CrewAI copies the context wherever it switches threads (checked in its source: `task.py`, `agent/core.py`, `agents/agent_executor.py`), and asyncio tasks copy it too.
+  - Any code path that misses it sees the process default, which is mock in the image. So a mix-up can only fall back to mock; it can never spend quota on a mock request.
+  - Assignments to `config.MOCK_LLM` (tests) still set the process default.
+  - Rejected: a global lock that switches the whole process between modes. A real answer takes 6 to 60 s, and every mock request would wait behind it.
+- **The answer cache is keyed by mode.** `rag/generate.py` caches answers by query only. Without a mode in the key, a cached mock answer would be returned for a real-mode request. The production layer wraps the same bounded cache (`rag/cache.py` is unchanged) and prefixes every key with the mode.
+- **Client identity: the X-Forwarded-For entry the proxy appended.**
+  - Render's docs don't say which client-IP headers its proxy sets (web services, FAQ, free and WebSocket pages, read 2026-12-12).
+  - Uvicorn with `--forwarded-allow-ips='*'` takes the **first** X-Forwarded-For entry (checked in uvicorn 0.54.0's source). The client can write that entry, so the Phase 1 note that this was "safe" was wrong for rate limiting.
+  - The limits use the entry `TRUSTED_PROXY_HOPS` (1 in the image) places from the end, which only the proxy writes. If Render has more than one proxy layer, that entry would be a proxy's address. The limits would then be shared and stricter, never bypassable.
+  - **Phase 3 checks the real header on staging.**
+  - Logs carry a per-process HMAC pseudonym of the IP (`client`), never the IP.
+- **Limits (environment variables; defaults in `api/settings.py`):**
+  - per client: 10 `/ask` per minute, 10 WebSocket messages per minute, 3 WebSocket connections;
+  - at most 4 answers in progress in all, HTTP and WebSocket together. Beyond that it's 503 with `Retry-After: 5` rather than a queue: at 0.1 CPU a queue only makes every request slow, and in-flight requests hold memory;
+  - 16 KiB request body. A POST without Content-Length (chunked) is refused with 411, because uvicorn stops reading at Content-Length, which makes the declared length the real ceiling;
+  - 16 KiB WebSocket messages, enforced by uvicorn's `--ws-max-size` (close code 1009);
+  - WebSockets: 20 connections in all, a 5-minute idle limit and a 15-minute lifetime.
+- **Session memory is bounded.** Sessions live in `memory._SESSIONS`, one per `session_id`, so random session IDs would grow memory without limit. The production layer keeps at most 500 sessions (oldest dropped first) and 20 messages per session. `memory.py` is unchanged.
+- **`/add-document` in staging and production:**
+  - without `ADMIN_TOKEN` it's disabled (403);
+  - with one, it needs `Authorization: Bearer <token>`, compared in constant time;
+  - 5 failures per client per 5 minutes lock that client out (429), even with the right token;
+  - every use and refusal is logged (`admin_add_document`), and the token is never logged.
+
+  Note: documents added on Render live only until the instance restarts (no persistent disk on the free tier).
+- **WebSockets accept only the service's own origin** (or `ALLOWED_ORIGINS`). Browsers open WebSockets from any site, and CORS doesn't apply to them. Clients without an Origin header (non-browser) are allowed, but they're rate-limited like everyone else.
+- **CORS:** `CORSMiddleware` with no allowed origins by default. The chat page (Phase 6) is served from the same origin and needs none.
+- **Security headers on every response:**
+  - `Content-Security-Policy`: `default-src 'self'`, no framing. `/docs` and `/redoc` get a policy that allows jsDelivr, where FastAPI's Swagger UI and ReDoc load from;
+  - `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`;
+  - `Strict-Transport-Security` in staging and production.
+- **Real mode is off in the image (`REAL_MODE_AVAILABLE=false`).** The production service turns it on in Phase 3. Staging leaves it off, because it shares the Groq organisation's quota (Groq's limits apply per organisation).
+- **`GET /limits`** reports the limits and today's real-mode quota (tokens left, answers left for the caller), for the chat page's note in Phase 6.
+
+## 2026-12-12: Phase 3 (CI/CD with eval-gated releases)
+
+### Made (routine)
+
+- **The PR gate is two workflows:** `ci.yml` (new) and `tests.yml` (extended, not replaced). `tests.yml` keeps running the test suite and every demo in the graded environment (torch). It now also runs `deploy/check_transcripts.py`, so a PR that changes any transcript or committed eval result fails. Before, the demos were regenerated but never compared.
+- **The mock eval gate runs inside the image the PR builds,** not in a developer environment, so it scores what would ship: ONNX embeddings and the deployed pins.
+  - The gate's code and baseline are mounted read-only from the PR's checkout; nothing is added to the image.
+  - The committed graded results (`eval/results_testset.json`, `eval/results_v2_after.json`) come from the torch environment. Phase 1's equivalence job showed the ONNX image reproduces them exactly, so the baseline is those results.
+  - A test checks that `deploy/eval_gate/baseline_mock.json` equals them.
+- **The gate compares every score, not just the averages.** It checks the 4 averages of each set and the 4 scores of every query (30 queries), plus the query text.
+  - Mock mode is deterministic, so any difference is real.
+  - A drop fails.
+  - An improvement also fails until the baseline is updated in the same PR (`python -m deploy.eval_gate.mock_gate --from-results --write deploy/eval_gate/baseline_mock.json`, after regenerating the results). Otherwise the baseline would drift below the code, and a later regression back to the old score would pass.
+  - A reworded or removed query fails, so the test set can't be made easier unnoticed.
+- **Lint: ruff 0.17.7, rule set pinned in `ruff.toml`** (pyflakes and pycodestyle's error-level checks).
+  - Ruff 0.17's own defaults flag 122 issues, almost all style (import order, typing syntax).
+  - Fixing those would mean editing graded code. Leaving the defaults unpinned would also change what the gate means at each ruff upgrade.
+  - The one real finding is an f-string without placeholders in a graded demo, harmless and in a file whose output is a committed transcript. It is ignored for that file only.
+- **Scanners are release binaries checked against SHA-256 sums pinned in the workflow** (Trivy 0.77.0, gitleaks 8.30.1), not third-party actions.
+  - A tag can be moved to different code; a checksum can't.
+  - Both sums were taken from the projects' own release checksum files on 2026-12-12.
+  - `gitleaks-action@v2` stopped working on 2026-09-16, according to its README.
+- **gitleaks scans the whole history** with `--redact`, so a finding shows where, never the secret. A local run on 2026-12-12 found no leaks in 33 commits.
+- **pip-audit audits the image's own `pip freeze`**, the exact versions that ship, with `--no-deps --disable-pip`.
+  - pip-audit reports no severity, so it fails on any known vulnerability. That is stricter than "high or critical".
+  - The graded `requirements.txt` (torch environment) doesn't ship and isn't audited.
+- **Trivy: HIGH and CRITICAL fail, but only when a fixed version exists (`--ignore-unfixed`).**
+  - An unfixed OS-package finding can't be acted on by an upgrade. It arrives with the pinned base image, and moving the base image's digest is how it gets fixed.
+  - Unfixed Python findings are still caught by pip-audit.
+  - Trivy runs with `--scanners vuln`; secrets are gitleaks' job.
+- **Accepted findings: `deploy/security/allowlist.toml`.**
+  - Each entry has every ID of the advisory, the package and version, a reason a reviewer can check, and a review date.
+  - After the review date the pipeline fails until someone re-checks the entry.
+  - The pipeline warns when the image's version of an allow-listed package changes.
+  - The first 8 entries:
+    - chromadb 1.5.9: 4 advisories, all in Chroma's HTTP server and its auth, which the app doesn't run. It uses an in-process `PersistentClient`.
+    - orjson 3.13.0: 4 advisories. The app never calls orjson. chromadb imports it only in its HTTP client and server modules, and langsmith tracing isn't configured.
+    - Neither package has a fixed release (both are the latest on PyPI, checked 2026-12-12). Review by 2027-01-31.
+- **The summary** (eval table, image size, scan results) goes to the run page and to one PR comment, which is updated on each push. Only that job has `pull-requests: write`; all others have `contents: read`.
+- **The runtime image installs Debian's security updates (`apt-get upgrade`) at build time.**
+  - The first CI run found 9 HIGH CVEs with Debian fixes: glibc, OpenSSL and zstd.
+  - The pinned `python:3.12-slim` digest was already the newest on Docker Hub (updated 2026-11-28), so bumping the digest couldn't fix them.
+  - The base digest still pins Python and the Debian release. The upgrade only adds security updates.
+  - An image is built once per commit and deployed by digest, so the upgrade doesn't make deployments drift. Two builds of the same commit on different days may differ, which is why we never rebuild to deploy.
+  - The eval gate runs inside the upgraded image, so a library update that changed answers would be caught.
+- **Repository settings, approved by Rohan on 2026-12-12 and applied with `gh`:**
+  - **`main` is protected:**
+    - changes only through pull requests;
+    - required checks `lint`, `secrets`, `image` (ci.yml) and `test` (tests.yml), pinned to the GitHub Actions app so nothing else can post a passing status;
+    - the rules apply to admins too;
+    - no force pushes or deletion;
+    - 0 required approvals, because a solo maintainer can't approve their own PR.
+  - **GitHub Environments:**
+    - `production`: Rohan is the required reviewer; allows `main` and `v*` tags;
+    - `staging`: `main` only;
+    - `real-llm`: `v*` tags were added, for the release eval.
+- **The GHCR image is public (Rohan, 2026-12-12).** Render pulls it without a registry credential, so there is one fewer secret. The image holds only what the public repository holds, plus the public embedding model, and no secrets (checked in Phase 1). GitHub doesn't allow a public package to be made private again.
+- **The main pipeline (`deploy.yml`) builds each main commit once.**
+  - It re-runs the mock eval gate inside that image, pushes it to GHCR tagged with the git SHA, and records the registry digest.
+  - It then deploys `image@sha256:<digest>` to staging through Render's deploy hook (`imgURL`). A tag can be moved; a digest can't.
+  - Staging is "deployed" once `/version` reports the commit's SHA, which is baked into the image at build time. Render keeps the old instance serving until the new one passes its health check, so until then the old SHA is visible.
+- **Smoke tests (`deploy/smoke_test.py`):**
+  - `/health`, `/ready` and `/version`;
+  - security headers, including HSTS;
+  - mock as the default mode;
+  - one canary per path through the pipeline, with the eval set's own expected answers: retrieval (Q01), the order tool (Q06) and the injection guardrail (Q14).
+
+  Standard library only, so it runs on a bare runner.

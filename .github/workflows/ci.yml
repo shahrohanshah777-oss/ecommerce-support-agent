@@ -1,0 +1,235 @@
+name: ci
+
+# Pull-request gate (Phase 3). A PR into main can merge only if every job here passes,
+# together with tests.yml (test suite + every demo transcript regenerated unchanged).
+#
+#   lint     ruff, with the rule set pinned in ruff.toml
+#   secrets  gitleaks over the whole git history
+#   image    builds the production image (no push), then checks THAT image:
+#              - mock eval gate: both eval sets, every score vs deploy/eval_gate/baseline_mock.json
+#              - pip-audit of the Python packages installed in the image
+#              - Trivy scan of the image (OS and Python packages): HIGH/CRITICAL with a fix fail
+#            Accepted findings are listed, with reasons and review dates, in
+#            deploy/security/allowlist.toml.
+#   summary  one table (eval scores, image size, scan results) on the PR and the run page
+#
+# Scanners are downloaded as release binaries and checked against SHA-256 sums pinned
+# below, instead of third-party actions: a pinned checksum can't be moved the way a tag can.
+# No secrets are used; the only write permission is the summary job's PR comment.
+
+on:
+  pull_request:
+  push:
+    branches: [production-deployment]  # run on the working branch too, before a PR exists
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true  # a newer push to the same PR supersedes the running check
+
+env:
+  RUFF_VERSION: "0.17.7"
+  PIP_AUDIT_VERSION: "2.10.1"
+  TRIVY_VERSION: "0.77.0"
+  TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"   # trivy_0.77.0_Linux-64bit.tar.gz, from the release's checksums file
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb" # gitleaks_8.30.1_linux_x64.tar.gz, from the release's checksums file
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      md: ${{ steps.lint.outputs.md }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: ruff check
+        id: lint
+        run: |
+          pip install "ruff==${RUFF_VERSION}"
+          set +e
+          ruff check . --output-format github   # annotations on the PR's changed lines
+          code=$?
+          set -e
+          if [ $code -eq 0 ]; then result="passed"; else result="**failed** (see the lint job's annotations)"; fi
+          echo "md=| Lint (ruff ${RUFF_VERSION}) | ${result} |" >> "$GITHUB_OUTPUT"
+          exit $code
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      md: ${{ steps.scan.outputs.md }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # every commit, not just the tip: a secret removed later is still in history
+
+      - name: Install gitleaks (checksum verified)
+        run: |
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" gitleaks
+
+      - name: gitleaks (whole history)
+        id: scan
+        run: |
+          set +e
+          # --redact: a finding prints where it is, never the secret itself.
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .
+          code=$?
+          set -e
+          if [ $code -eq 0 ]; then result="no secrets found in $(git rev-list --count HEAD) commits"; else result="**secrets found** (see the secrets job log)"; fi
+          echo "md=| Secret scan (gitleaks ${GITLEAKS_VERSION}) | ${result} |" >> "$GITHUB_OUTPUT"
+          exit $code
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      md: ${{ steps.report.outputs.md }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build the production image (not pushed)
+        run: |
+          start=$(date +%s)
+          docker build -f deploy/Dockerfile -t ci:candidate \
+            --build-arg GIT_SHA=${{ github.sha }} --build-arg BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ) .
+          mkdir -p out && chmod 777 out   # the image runs as a non-root user and writes reports here
+          echo "$(( $(date +%s) - start ))" > out/build_seconds
+          docker image inspect ci:candidate --format '{{.Size}}' > out/image_bytes
+
+      - name: Mock eval gate (both eval sets, inside the image)
+        id: eval
+        if: always()
+        run: |
+          # The gate code and baseline come from this PR's checkout, mounted read-only; the
+          # code being scored is the image's. Request logs are discarded (they'd go to stdout).
+          docker run --rm -e MOCK_LLM=true -e PYTHONPATH=/app -e NYKAA_REQUEST_LOG=/dev/null \
+            -v "$PWD/deploy/eval_gate:/gate:ro" -v "$PWD/out:/out" ci:candidate \
+            python /gate/mock_gate.py --baseline /gate/baseline_mock.json --out /out/eval_gate.json
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        if: always()
+        with:
+          python-version: "3.12"
+
+      - name: Allow-list is valid and in date
+        id: allowlist
+        if: always()
+        run: |
+          docker run --rm ci:candidate pip freeze > out/image-pip-freeze.txt
+          python deploy/security/allowlist.py check --freeze out/image-pip-freeze.txt
+          python deploy/security/allowlist.py trivyignore out/trivyignore
+
+      - name: pip-audit (Python packages in the image)
+        id: pipaudit
+        if: always()
+        run: |
+          pip install "pip-audit==${PIP_AUDIT_VERSION}"
+          # The image's exact versions, audited without re-resolving them (--no-deps --disable-pip).
+          pip-audit --disable-pip --no-deps -r out/image-pip-freeze.txt \
+            $(python deploy/security/allowlist.py pip-audit-args) \
+            --format json --output out/pip-audit.json
+          # On failure the JSON is still written; the step's exit code is pip-audit's.
+
+      - name: Install Trivy (checksum verified)
+        if: always()
+        run: |
+          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" trivy
+
+      - name: Trivy image scan (HIGH/CRITICAL with a fix available fail)
+        id: trivy
+        if: always()
+        run: |
+          # --ignore-unfixed: a finding with no fixed version can't be acted on by upgrading;
+          # Python ones still reach pip-audit above, OS ones come with the pinned base image
+          # and are fixed by moving its digest. --scanners vuln: secrets are gitleaks' job.
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+            --ignorefile out/trivyignore --exit-code 1 --format json --output out/trivy.json ci:candidate \
+            || { code=$?; "$RUNNER_TEMP/trivy" convert --format table out/trivy.json; exit $code; }
+          "$RUNNER_TEMP/trivy" convert --format table out/trivy.json
+
+      - name: Report
+        id: report
+        if: always()
+        env:
+          EVAL: ${{ steps.eval.outcome }}
+          ALLOWLIST: ${{ steps.allowlist.outcome }}
+          PIPAUDIT: ${{ steps.pipaudit.outcome }}
+          TRIVY: ${{ steps.trivy.outcome }}
+        run: |
+          python deploy/ci_report.py out > out/report.md
+          cat out/report.md
+          { echo "md<<EOF_REPORT"; cat out/report.md; echo "EOF_REPORT"; } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: ci-image-reports
+          path: out/
+          retention-days: 30
+
+      - name: Fail if any image check failed
+        if: always()
+        run: |
+          for s in "${{ steps.eval.outcome }}" "${{ steps.allowlist.outcome }}" "${{ steps.pipaudit.outcome }}" "${{ steps.trivy.outcome }}"; do
+            [ "$s" = "success" ] || { echo "::error::an image check failed (outcomes: eval=${{ steps.eval.outcome }} allowlist=${{ steps.allowlist.outcome }} pip-audit=${{ steps.pipaudit.outcome }} trivy=${{ steps.trivy.outcome }})"; exit 1; }
+          done
+
+  summary:
+    needs: [lint, secrets, image]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write  # only to post/update the summary comment
+    steps:
+      - name: Compose the summary
+        env:
+          LINT_MD: ${{ needs.lint.outputs.md }}
+          SECRETS_MD: ${{ needs.secrets.outputs.md }}
+          IMAGE_MD: ${{ needs.image.outputs.md }}
+          RESULTS: "lint=${{ needs.lint.result }} secrets=${{ needs.secrets.result }} image=${{ needs.image.result }}"
+        run: |
+          {
+            echo "## CI gate for ${GITHUB_SHA::7}"
+            echo
+            if [[ "$RESULTS" == *failure* || "$RESULTS" == *cancelled* ]]; then echo "**Result: blocked** ($RESULTS)"; else echo "**Result: all checks passed**"; fi
+            echo
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "${LINT_MD:-| Lint | did not report |}"
+            echo "${SECRETS_MD:-| Secret scan | did not report |}"
+            echo "${IMAGE_MD%%<!--EVAL-->*}" | sed '/^$/d'
+            echo
+            echo "### Mock eval gate (every score must equal \`deploy/eval_gate/baseline_mock.json\`)"
+            echo
+            echo "${IMAGE_MD#*<!--EVAL-->}"
+            echo
+            echo "Tests and the transcript check run in the \`tests\` workflow. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "<!-- ci-summary -->"
+          } > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post the summary on the pull request
+        if: github.event_name == 'pull_request'
+        continue-on-error: true  # PRs from forks get a read-only token; the run page still has it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file summary.md --edit-last --create-if-none

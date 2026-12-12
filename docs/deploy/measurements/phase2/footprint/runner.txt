@@ -1,0 +1,5 @@
+runner: 4 vCPU, 15983 MB RAM
+kernel: 7.0.0-1020-azure
+docker: 28.0.4
+cgroup: cgroup2fs
+commit: 046399cb093f3c168278f66eea13dcda49b0d7a4

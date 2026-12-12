@@ -1,0 +1,100 @@
+[
+  {
+    "step": "python interpreter",
+    "seconds": 0.0,
+    "rss_mb": 16.2,
+    "delta_mb": 0.0,
+    "peak_mb": 16.3
+  },
+  {
+    "step": "import config (telemetry off)",
+    "seconds": 0.02,
+    "rss_mb": 16.8,
+    "delta_mb": 0.5,
+    "peak_mb": 16.8
+  },
+  {
+    "step": "import fastapi + pydantic",
+    "seconds": 0.41,
+    "rss_mb": 45.3,
+    "delta_mb": 28.5,
+    "peak_mb": 49.2
+  },
+  {
+    "step": "import chromadb",
+    "seconds": 0.4,
+    "rss_mb": 88.5,
+    "delta_mb": 43.2,
+    "peak_mb": 88.5
+  },
+  {
+    "step": "import sentence_transformers (torch)",
+    "seconds": 3.06,
+    "rss_mb": 499.6,
+    "delta_mb": 411.1,
+    "peak_mb": 499.6
+  },
+  {
+    "step": "import crewai",
+    "seconds": 1.42,
+    "rss_mb": 593.1,
+    "delta_mb": 93.5,
+    "peak_mb": 593.1
+  },
+  {
+    "step": "import autogen_agentchat + autogen_ext.openai",
+    "seconds": 0.04,
+    "rss_mb": 596.7,
+    "delta_mb": 3.6,
+    "peak_mb": 596.7
+  },
+  {
+    "step": "import langchain_core",
+    "seconds": 0.0,
+    "rss_mb": 596.8,
+    "delta_mb": 0.1,
+    "peak_mb": 596.8
+  },
+  {
+    "step": "import api.main (whole app, nothing loaded yet)",
+    "seconds": 0.45,
+    "rss_mb": 634.2,
+    "delta_mb": 37.4,
+    "peak_mb": 634.2
+  },
+  {
+    "step": "load embedding model + 1 encode",
+    "seconds": 0.15,
+    "rss_mb": 718.5,
+    "delta_mb": 84.3,
+    "peak_mb": 718.5
+  },
+  {
+    "step": "open Chroma index (both collections)",
+    "seconds": 0.07,
+    "rss_mb": 750.5,
+    "delta_mb": 32.0,
+    "peak_mb": 750.5
+  },
+  {
+    "step": "one mock pipeline.handle() request",
+    "seconds": 0.1,
+    "rss_mb": 764.3,
+    "delta_mb": 13.8,
+    "peak_mb": 766.9
+  },
+  {
+    "step": "10 more mock requests (distinct sessions)",
+    "seconds": 0.78,
+    "rss_mb": 793.6,
+    "delta_mb": 29.3,
+    "peak_mb": 800.6
+  },
+  {
+    "step": "load advisory NLI model + 1 prediction (real mode)",
+    "seconds": 4.29,
+    "rss_mb": 1687.0,
+    "delta_mb": 893.4,
+    "peak_mb": 1886.5
+  }
+]

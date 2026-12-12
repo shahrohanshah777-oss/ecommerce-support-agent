@@ -1,7 +1,8 @@
 name: tests
 
 # Proves the project reproduces on a clean Linux machine: install, run the test
-# suite and regenerate every demo transcript, all under MOCK_LLM with no API keys.
+# suite and regenerate every demo transcript, all under MOCK_LLM with no API keys,
+# then checks the transcripts came out unchanged. Part of the PR gate with ci.yml.
 # The only network use is the one-time download of dependencies and the local
 # embedding model (cached between runs).
 
@@ -44,3 +45,9 @@ jobs:
 
       - name: Regenerate every demo transcript
         run: python run_all_demos.py
+
+      # Graded behaviour must not change (CLAUDE.md constraint 2): the regenerated transcripts
+      # and eval results must equal the committed ones, masking only what differs on every
+      # run by design (generation time, trace IDs, ports, timings).
+      - name: Check transcripts and eval results are unchanged
+        run: python deploy/check_transcripts.py
