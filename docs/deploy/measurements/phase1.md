@@ -67,8 +67,23 @@ Fix (`21dc48c`):
 
 In the final run the warm-up succeeded on its first attempt in both profiles. The concurrent client creation is the **likely** cause, but it isn't proven, because the original error wasn't captured. If it happens again, the `warm_up` log event will show the error.
 
-## Not measured yet
+## Real-LLM mode in the container
 
-- **Real-LLM mode in the container.** This needs `GROQ_API_KEY` as a GitHub Actions secret and spends roughly 4,000–6,800 tokens per request from the daily quota. It's waiting for Rohan's approval.
+Workflow `measure-real-mode.yml`, run 48942629231 on `8b30309`, 2026-12-12. Raw output is in [`phase1/real-mode/`](phase1/real-mode/). Settings: `MOCK_LLM=false`, `APP_ENV=staging`, Groq `openai/gpt-oss-120b`, Render's free limits (512 MiB, 0.1 CPU). Two real `/ask` requests were sent 65 s apart; the WebSocket test was skipped to save quota. The key came from the GitHub Environment `real-llm` and was passed to Docker by name only.
+
+| | Real-LLM mode, Render free limits |
+|---|---|
+| `docker run` → `/ready` 200 (checks include `llm_settings: ok`) | 46.5 s |
+| 1st `/ask` ("How many days do I get to return a home decor item?") | 9,132 ms, answered, grounded |
+| 2nd `/ask` (cash-on-delivery refund question) | 5,955 ms, answered, grounded |
+| Container cgroup `memory.peak` | **366 MiB** |
+| Process peak RSS | 442 MiB |
+| OOM-killed | no |
+
+- **Memory:** real mode used no more memory than mock mode. Both stayed under the worst mock run (445 MiB cgroup), because with NLI off, real mode only adds HTTP calls to Groq.
+- **Latency:** both requests were faster than the README's 15–60 s. Two requests are too few to call this typical.
+- **Tokens were not measured.** The API doesn't report token usage per request, and the run kept only the log tail. CrewAI also warned that it counts input tokens approximately ("one token per four characters"). Phase 4's Langfuse tracing will record tokens per request, so the token figures stay those from the README until then.
+
+## Not measured yet
 - **The Dockerfile `HEALTHCHECK`.** The measurement runs don't read Docker's health status; Render uses its own HTTP check (`/ready`).
 - **`deploy/local.sh`.** It's untested, because the development laptop has no Docker. Phase 7's fresh-clone check runs it.
