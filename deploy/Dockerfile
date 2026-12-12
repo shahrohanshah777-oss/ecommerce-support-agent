@@ -59,6 +59,15 @@ FROM ${PYTHON_IMAGE} AS runtime
 ARG GIT_SHA=unknown
 ARG BUILD_TIME=unknown
 
+# Debian security updates published since the base image was built. The pinned base
+# fixes Python and the OS release; its OS packages still go stale between upstream
+# rebuilds (the CI Trivy scan found 9 fixable HIGH CVEs in glibc, OpenSSL and zstd on
+# 2026-12-12, when the newest python:3.12-slim was the pinned one). Each commit's image
+# is built once and promoted by digest, so this doesn't make deployments drift.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+
 # Non-root user; it owns only what the app writes (Chroma for /add-document, logs).
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin app
 
