@@ -105,6 +105,9 @@ def main() -> None:
                     help="NAME of a runner environment variable to pass into the container "
                          "(docker -e NAME: the value never appears on a command line)")
     ap.add_argument("--set-env", action="append", default=[], help="NAME=value for the container")
+    ap.add_argument("--ask-mode", choices=("mock", "real"),
+                    help="send this per-request mode with each /ask (Phase 2 production app) and "
+                         "record the mode that answered, plus the quota guard's /limits before and after")
     args = ap.parse_args()
 
     # Queries come from the image itself, so the host needs no app dependencies.
@@ -152,24 +155,43 @@ def main() -> None:
         result["ready_last_status"] = status
     result["memory_after_startup"] = memory(name)
 
+    def ask_body(query: str, session_id: str) -> dict:
+        body = {"query": query, "session_id": session_id}
+        if args.ask_mode:
+            body["mode"] = args.ask_mode
+        return body
+
+    def mode_fields(body: dict) -> dict:
+        if not args.ask_mode:
+            return {}
+        return {k: body.get(k) for k in ("mode", "mode_requested", "mode_note", "llm_model", "grounded")}
+
+    if healthy and args.ask_mode:
+        result["limits_before"] = http("GET", "/limits", timeout=30)[1].get("real_mode")
+
     if healthy:
         try:
-            status, body, ms = http("POST", "/ask", {"query": queries[0], "session_id": "m-0"})
+            status, body, ms = http("POST", "/ask", ask_body(queries[0], "m-0"))
             result["first_ask"] = {"status": status, "latency_ms": round(ms, 1),
-                                   "pipeline_status": body.get("status"), "answer_chars": len(body.get("answer", ""))}
+                                   "pipeline_status": body.get("status"), "answer_chars": len(body.get("answer", "")),
+                                   **mode_fields(body)}
             result["memory_after_first_ask"] = memory(name)
 
             warm = []
             for i, q in enumerate(queries[1:args.asks], start=1):
                 time.sleep(args.pause_s)
-                status, body, ms = http("POST", "/ask", {"query": q, "session_id": f"m-{i}"})
-                warm.append({"status": status, "latency_ms": round(ms, 1), "pipeline_status": body.get("status")})
+                status, body, ms = http("POST", "/ask", ask_body(q, f"m-{i}"))
+                warm.append({"status": status, "latency_ms": round(ms, 1), "pipeline_status": body.get("status"),
+                             **mode_fields(body)})
             lat = [w["latency_ms"] for w in warm if w["status"] == 200]
             result["warm_ask"] = {"requests": len(warm), "ok": len(lat),
                                   "p50_ms": round(statistics.median(lat), 1) if lat else None,
                                   "p95_ms": pct(lat, 0.95) if lat else None,
                                   "max_ms": max(lat) if lat else None}
             result[f"memory_after_{args.asks}_asks"] = memory(name)
+            if args.ask_mode:
+                # Tokens the guard charged = provider-reported usage (or the reserve if none).
+                result["limits_after"] = http("GET", "/limits", timeout=30)[1].get("real_mode")
             if args.no_websocket:
                 raise StopIteration  # skip the chat; memory and state are still recorded below
 
