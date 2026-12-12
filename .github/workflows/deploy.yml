@@ -1,0 +1,131 @@
+name: deploy
+
+# Main-branch pipeline (Phase 3): every commit that lands on main is built ONCE into an
+# image, pushed to GHCR under its git SHA, and that exact digest is deployed to STAGING
+# and smoke-tested. Releases (release.yml) later promote a digest that passed here to
+# production; nothing is ever rebuilt for production.
+#
+#   build           docker build -> mock eval gate inside the image -> push ghcr.io/<repo>:<git sha>
+#                   -> record the digest (sha256:...) as a job output and an artifact
+#   deploy-staging  Render deploy hook with imgURL=<image>@<digest> -> wait until staging's
+#                   /version reports this SHA -> deploy/smoke_test.py (health, readiness,
+#                   version, three mock canary questions, security headers)
+#
+# Manual runs (workflow_dispatch) from another branch only build and push: staging deploys
+# come from main alone (the GitHub Environment "staging" allows only main).
+#
+# Secrets: RENDER_DEPLOY_HOOK in Environment "staging" (the hook URL contains its key).
+# Variables: SERVICE_URL in Environment "staging" (public URL, not a secret).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging  # one build/deploy at a time; a later push waits instead of cancelling
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write  # push to ghcr.io/<this repo>
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build the image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"   # registry paths must be lowercase
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          # The source label links the package to this repository on GitHub.
+          docker build -f deploy/Dockerfile -t "$IMAGE:$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --build-arg GIT_SHA=$GITHUB_SHA --build-arg BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ) .
+
+      - name: Mock eval gate on this exact image
+        run: |
+          # Same gate as the PR (ci.yml), re-run on the image being pushed, so the digest
+          # that reaches staging is one that passed it.
+          mkdir -p out && chmod 777 out
+          docker run --rm -e MOCK_LLM=true -e PYTHONPATH=/app -e NYKAA_REQUEST_LOG=/dev/null \
+            -v "$PWD/deploy/eval_gate:/gate:ro" -v "$PWD/out:/out" "$IMAGE:$GITHUB_SHA" \
+            python /gate/mock_gate.py --baseline /gate/baseline_mock.json --out /out/eval_gate.json
+
+      - name: Push to GHCR and record the digest
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          # The registry's content digest of what was pushed: immutable, unlike a tag.
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          digest="${ref#*@}"
+          case "$digest" in sha256:*) ;; *) echo "::error::no digest after push ($ref)"; exit 1;; esac
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf '{"git_sha": "%s", "image": "%s", "digest": "%s", "ref": "%s", "built_at": "%s", "run_id": "%s"}\n' \
+            "$GITHUB_SHA" "$IMAGE" "$digest" "$GITHUB_REF" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_ID" > out/image.json
+          cat out/image.json
+          {
+            echo "### Image"
+            echo "\`$IMAGE@$digest\` (tag \`$GITHUB_SHA\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: image
+          path: out/
+          retention-days: 90
+
+  deploy-staging:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: ${{ vars.SERVICE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Deploy the digest to staging (Render deploy hook)
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          SERVICE_URL: ${{ vars.SERVICE_URL }}
+          IMAGE_REF: ${{ needs.build.outputs.image }}@${{ needs.build.outputs.digest }}
+        run: |
+          if [ -z "$HOOK" ] || [ -z "$SERVICE_URL" ]; then
+            echo "::error::Environment 'staging' needs secret RENDER_DEPLOY_HOOK and variable SERVICE_URL"; exit 1
+          fi
+          # imgURL must name the service's own image; only the tag/digest part may differ.
+          enc=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$IMAGE_REF")
+          # The hook URL holds the key: GitHub masks it in logs, and it is never echoed here.
+          curl -sS --fail-with-body -X POST "${HOOK}&imgURL=${enc}" -o hook.json
+          echo "Render accepted the deploy of $IMAGE_REF: $(python3 -c 'import json; print(json.load(open("hook.json")).get("deploy", {}).get("id", "(no deploy id: another deploy was in progress)"))')"
+
+      - name: Smoke tests against staging
+        env:
+          SERVICE_URL: ${{ vars.SERVICE_URL }}
+        run: |
+          mkdir -p out
+          # 20 min: Render cancels a deploy whose health check hasn't passed within 15 min,
+          # and a sleeping free service takes about a minute to wake.
+          python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$GITHUB_SHA" --wait-s 1200 --out out/smoke_staging.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: smoke-staging
+          path: out/
+          retention-days: 90
