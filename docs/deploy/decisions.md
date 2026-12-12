@@ -196,3 +196,26 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - The base digest still pins Python and the Debian release. The upgrade only adds security updates.
   - An image is built once per commit and deployed by digest, so the upgrade doesn't make deployments drift. Two builds of the same commit on different days may differ, which is why we never rebuild to deploy.
   - The eval gate runs inside the upgraded image, so a library update that changed answers would be caught.
+- **Repository settings, approved by Rohan on 2026-12-12 and applied with `gh`:**
+  - **`main` is protected:**
+    - changes only through pull requests;
+    - required checks `lint`, `secrets`, `image` (ci.yml) and `test` (tests.yml), pinned to the GitHub Actions app so nothing else can post a passing status;
+    - the rules apply to admins too;
+    - no force pushes or deletion;
+    - 0 required approvals, because a solo maintainer can't approve their own PR.
+  - **GitHub Environments:**
+    - `production`: Rohan is the required reviewer; allows `main` and `v*` tags;
+    - `staging`: `main` only;
+    - `real-llm`: `v*` tags were added, for the release eval.
+- **The GHCR image is public (Rohan, 2026-12-12).** Render pulls it without a registry credential, so there is one fewer secret. The image holds only what the public repository holds, plus the public embedding model, and no secrets (checked in Phase 1). GitHub doesn't allow a public package to be made private again.
+- **The main pipeline (`deploy.yml`) builds each main commit once.**
+  - It re-runs the mock eval gate inside that image, pushes it to GHCR tagged with the git SHA, and records the registry digest.
+  - It then deploys `image@sha256:<digest>` to staging through Render's deploy hook (`imgURL`). A tag can be moved; a digest can't.
+  - Staging is "deployed" once `/version` reports the commit's SHA, which is baked into the image at build time. Render keeps the old instance serving until the new one passes its health check, so until then the old SHA is visible.
+- **Smoke tests (`deploy/smoke_test.py`):**
+  - `/health`, `/ready` and `/version`;
+  - security headers, including HSTS;
+  - mock as the default mode;
+  - one canary per path through the pipeline, with the eval set's own expected answers: retrieval (Q01), the order tool (Q06) and the injection guardrail (Q14).
+
+  Standard library only, so it runs on a bare runner.
