@@ -80,6 +80,8 @@ ENV PATH=/opt/venv/bin:$PATH \
     ONNX_MEM_ARENA=false \
     LLM_MAX_RETRIES=2 \
     LLM_TIMEOUT_S=60 \
+    TRUSTED_PROXY_HOPS=1 \
+    REAL_MODE_AVAILABLE=false \
     NYKAA_REQUEST_LOG=/dev/stdout \
     GIT_SHA=${GIT_SHA} \
     BUILD_TIME=${BUILD_TIME} \
@@ -94,9 +96,12 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health', timeout=4)" || exit 1
 
 # exec: uvicorn becomes PID 1 and receives the host's SIGTERM directly.
-#   --proxy-headers / --forwarded-allow-ips='*': the client IP comes from the host's
-#     proxy (X-Forwarded-For), needed for per-IP rate limits; safe because the container
-#     is only reachable through that proxy.
+#   --proxy-headers / --forwarded-allow-ips='*': take the scheme (https) from the host's
+#     proxy. Uvicorn would also take the client IP from the FIRST X-Forwarded-For entry,
+#     which a client can forge, so the per-client limits don't use it: they use the
+#     entry the proxy appended (TRUSTED_PROXY_HOPS=1, api/hardening.py client_ip).
+#   --ws-max-size 16384: WebSocket messages over 16 KiB are refused by the server
+#     itself (default 16 MiB), before the app reads them.
 #   --no-access-log: every request is already logged once as masked JSON (observability.py).
 #   --timeout-graceful-shutdown 25: finish in-flight requests within the host's stop window.
-CMD ["sh", "-c", "exec uvicorn api.production:app --host 0.0.0.0 --port \"${PORT}\" --workers 1 --proxy-headers --forwarded-allow-ips='*' --no-access-log --timeout-graceful-shutdown 25"]
+CMD ["sh", "-c", "exec uvicorn api.production:app --host 0.0.0.0 --port \"${PORT}\" --workers 1 --proxy-headers --forwarded-allow-ips='*' --no-access-log --timeout-graceful-shutdown 25 --ws-max-size 16384"]

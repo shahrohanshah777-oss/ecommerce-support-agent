@@ -44,11 +44,31 @@ class Settings(BaseSettings):
     # tokens/day so a release eval (~140,000) always has room (docs/deploy/decisions.md, P5).
     real_llm_daily_token_budget: int = Field(default=40_000, ge=0, le=200_000)
 
-    # --- protection of the public service (used from Phase 2) -------------------
+    # Real mode per request (P4): off unless the host turns it on. Staging leaves it
+    # off, because staging and production share one Groq organisation quota.
+    real_mode_available: str = "false"
+    real_llm_requests_per_ip_per_day: int = Field(default=2, ge=0, le=100)
+
+    # --- protection of the public service (Phase 2; docs/deploy/decisions.md) ----
+    # Without ADMIN_TOKEN, /add-document is disabled in staging and production.
     admin_token: SecretStr | None = None
     rate_limit_ask_per_minute: int = Field(default=10, ge=1, le=600)
     rate_limit_ws_messages_per_minute: int = Field(default=10, ge=1, le=600)
     max_ws_connections: int = Field(default=20, ge=1, le=1000)
+    max_ws_connections_per_ip: int = Field(default=3, ge=1, le=100)
+    ws_session_max_seconds: int = Field(default=900, ge=10, le=86_400)
+    ws_idle_timeout_seconds: int = Field(default=300, ge=5, le=3_600)
+    max_body_bytes: int = Field(default=16_384, ge=1_024, le=1_048_576)
+    max_concurrent_asks: int = Field(default=4, ge=1, le=64)
+    max_sessions: int = Field(default=500, ge=10, le=100_000)
+    max_history_messages: int = Field(default=20, ge=2, le=1_000)
+    # How many proxies append to X-Forwarded-For in front of the app. 0: use the TCP
+    # peer. 1 (Render): the entry the proxy appended, i.e. the last one. Never the
+    # first entry, which the client can write itself.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    # Extra origins allowed to call the API from a browser (comma-separated). The
+    # service's own origin is always allowed; nothing else is by default.
+    allowed_origins: str = ""
 
     # --- tracing (Phase 4); both keys or neither -------------------------------
     langfuse_public_key: SecretStr | None = None
@@ -60,7 +80,7 @@ class Settings(BaseSettings):
     build_time: str = "unknown"
     image_digest: str = "unknown"  # Render exposes no digest variable; set it on the service if wanted
 
-    @field_validator("mock_llm", "nli_advisory")
+    @field_validator("mock_llm", "nli_advisory", "real_mode_available")
     @classmethod
     def _strict_bool(cls, v: str) -> str:
         if v.strip().lower() not in _BOOL_WORDS:
@@ -80,11 +100,24 @@ class Settings(BaseSettings):
     def is_deployed(self) -> bool:
         return self.app_env in ("staging", "production")
 
+    @property
+    def real_per_request(self) -> bool:
+        return self.real_mode_available == "true"
+
+    @property
+    def origins(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.allowed_origins.split(",") if o.strip()]
+
     @model_validator(mode="after")
     def _consistent(self) -> "Settings":
         problems = []
         if not self.is_mock and not os.environ.get(self.llm_api_key_env, "").strip():
             problems.append(f"MOCK_LLM=false needs the API key in {self.llm_api_key_env}")
+        if self.real_mode_available == "true" and not os.environ.get(self.llm_api_key_env, "").strip():
+            problems.append(f"REAL_MODE_AVAILABLE=true needs the API key in {self.llm_api_key_env}")
+        for origin in self.origins:
+            if not origin.startswith(("https://", "http://")):
+                problems.append("ALLOWED_ORIGINS entries must start with https:// or http://")
         if self.admin_token is not None and len(self.admin_token.get_secret_value()) < 32:
             problems.append("ADMIN_TOKEN must be at least 32 characters")
         if (self.langfuse_public_key is None) != (self.langfuse_secret_key is None):

@@ -58,10 +58,20 @@ def memory(container: str) -> dict:
         return {"error": "could not read memory (container stopped?)", "raw": out}
 
 
-def http(method: str, path: str, body: dict | None = None, timeout: float = 600) -> tuple[int, dict, float]:
+_requests_sent = 0
+
+
+def http(method: str, path: str, body: dict | None = None, timeout: float = 600,
+         client: str | None = None) -> tuple[int, dict, float]:
+    """Acts as the host's proxy: each request comes from its own client address
+    (X-Forwarded-For, TEST-NET-2 range), so the per-client rate limits of the
+    production image (Phase 2) don't throttle a measurement run."""
+    global _requests_sent
+    _requests_sent += 1
+    client = client or f"198.51.100.{_requests_sent % 250 + 1}"
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", "X-Forwarded-For": client})
     t0 = time.perf_counter()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
