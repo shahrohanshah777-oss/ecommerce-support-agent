@@ -379,3 +379,19 @@ def test_settings_for_real_mode_and_origins(monkeypatch):
     monkeypatch.setenv("ALLOWED_ORIGINS", "evil.example")
     with pytest.raises(ConfigError, match="ALLOWED_ORIGINS"):
         load_settings()
+
+
+# --- proxy-header diagnostic (not in production) ---------------------------------------------
+def test_debug_client_shows_the_forwarding_chain_outside_production(prod, api, monkeypatch):
+    monkeypatch.setattr(prod.SETTINGS, "app_env", "staging")
+    monkeypatch.setattr(prod.SETTINGS, "trusted_proxy_hops", 2)
+    r = api.get("/debug/client", headers={"X-Forwarded-For": "203.0.113.9, 198.51.100.1, 192.0.2.7"})
+    body = r.json()
+    assert r.status_code == 200
+    assert body["x_forwarded_for_entries"] == ["203.0.113.9", "198.51.100.1", "192.0.2.7"]
+    assert body["client_ip_used_for_limits"] == "198.51.100.1"  # 2nd from the end
+
+
+def test_debug_client_does_not_exist_in_production(prod, api, monkeypatch):
+    monkeypatch.setattr(prod.SETTINGS, "app_env", "production")
+    assert api.get("/debug/client").status_code == 404

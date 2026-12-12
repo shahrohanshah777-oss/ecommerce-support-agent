@@ -427,3 +427,27 @@ def limits(request: Request) -> dict:
         "ws_session_max_seconds": SETTINGS.ws_session_max_seconds,
         "ws_idle_timeout_seconds": SETTINGS.ws_idle_timeout_seconds,
     }
+
+
+# Proxy-header diagnostic, NOT in production. Per-client limits key on the
+# X-Forwarded-For entry TRUSTED_PROXY_HOPS from the end, which is only right if that
+# matches the host's proxy chain. Render documents no client-IP header, so this shows
+# the caller what actually arrives: their own address and the proxies', nothing else's.
+FORWARDING_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "true-client-ip", "cf-connecting-ip",
+                      "x-forwarded-proto", "cf-ray", "rndr-id")
+
+
+@app.get("/debug/client", include_in_schema=False)
+def debug_client(request: Request) -> dict:
+    if SETTINGS.app_env == "production":
+        raise HTTPException(status_code=404, detail="Not Found")
+    ip, tag = client(request.scope)
+    xff = request.headers.get("x-forwarded-for", "")
+    return {
+        "headers": {h: request.headers.get(h) for h in FORWARDING_HEADERS if request.headers.get(h) is not None},
+        "x_forwarded_for_entries": [p.strip() for p in xff.split(",") if p.strip()],
+        "asgi_client": (request.scope.get("client") or [None])[0],  # uvicorn --proxy-headers rewrites this
+        "trusted_proxy_hops": SETTINGS.trusted_proxy_hops,
+        "client_ip_used_for_limits": ip,
+        "client_tag": tag,
+    }
