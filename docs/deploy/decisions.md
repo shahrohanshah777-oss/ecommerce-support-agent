@@ -229,3 +229,30 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - This is a hypothesis: neither the in-place sequence nor in-process rebuilds reproduced it locally on Windows (about 20 attempts).
   - The deployed image always builds its index fresh at image build time, which is the state that passed.
   - Making the graded retrieval exact (brute-force search) would change graded code, so it is left as an open option.
+- **The release pipeline (`release.yml`) runs on a `vX.Y.Z` tag, or manually.** It promotes, never rebuilds:
+  - the tag's commit must be on `main` and have a successful `deploy.yml` run;
+  - the release deploys the digest recorded by that run, which is the image that passed the mock eval gate and staging's smoke tests.
+- **The real-LLM eval gate (`deploy/eval_gate/real_gate.py`)** runs the 15-query development set inside the candidate image, on the CI runner (decision P3). It uses `MOCK_LLM=false`, the graded real-mode settings (8 retries honouring Groq's `retry-after`, no per-call timeout) and the same LLM judge as the graded run.
+  - Safety must be 1.00. Accuracy, grounding and completeness may each fall at most 1/15 below the reference.
+  - The reference is the last released run. For the first release, it's the graded real-mode result `eval/results_real_llm.json` (gpt-oss-120b: 0.90 / 0.87 / 0.87 / 1.00).
+  - 15 queries make real-mode scores noisy: the model isn't deterministic even at temperature 0. That is why the tolerance exists.
+  - The image runs with `NLI_ADVISORY=false`. In the final design NLI is only advisory, so it doesn't change any answer or verdict; the release notes say what ran.
+- **Quota-aware, failing closed (`deploy/eval_gate/quota_check.py`):**
+  - At most one real eval in any rolling 24 hours. Groq's daily window is rolling, as measured in Phase 2. Attempts that failed count, because they spent tokens.
+  - Each attempt is recorded in the ledger *before* the eval starts, so a crash still counts.
+  - A probe request (a few tokens) must succeed with at least 300 requests left today. A 429 here means the organisation's daily tokens are probably used up.
+  - Groq publishes no remaining tokens per day, and on 2026-12-12 about 186,000 of the 200,000 were used outside this project. So a shortfall can also appear mid-run. The gate then stops at the first provider error and reports INCOMPLETE, which blocks the release like a failure: partial results are never compared.
+- **Manual override:** a `workflow_dispatch` run with `quota_override_reason` (at least 20 characters) skips the quota check and the real eval.
+  - The reason goes into the release notes and the ledger.
+  - The `production` approval still applies.
+  - It exists for when Groq's quota is exhausted and a fix must ship.
+- **The ledger lives on the `eval-history` branch,** under `deploy/eval_gate/history/`, one JSON record per release attempt.
+  - `main` accepts changes only through PRs (enforced for admins), and a release has to record its own result without opening one.
+  - The release workflow is the only writer (`contents: write` on its eval and production jobs only).
+  - The release history page (Phase 4) is built from this branch.
+- **Production deploy:** it needs Rohan's approval through the `production` environment. It then deploys the candidate digest through the deploy hook and smoke-tests production, checking that real mode is available.
+  - **If the smoke tests fail:** the pipeline redeploys the previous release's digest, read from that GitHub Release's `release.json` asset, and smoke-tests it. It then opens a GitHub issue with the results.
+  - **The first release has no rollback target,** and its issue says so.
+  - **If they pass:** it publishes the GitHub Release (digest, commit, staging run, eval table against the reference, override reason if any) and marks the ledger record as released.
+- **Deploy-hook calls share one script (`deploy/render_deploy.py`),** so the URL, which contains the service key, is handled in one audited place and never printed.
+- **`release.yml` and the rollback workflow (Phase 5) share the concurrency group `production`,** so two production changes never overlap.

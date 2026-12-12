@@ -1,0 +1,328 @@
+name: release
+
+# Release pipeline (Phase 3): promote a digest that already passed staging to PRODUCTION.
+# Nothing is rebuilt: production runs the exact image (by sha256 digest) that main built,
+# that passed the mock eval gate and that passed staging's smoke tests.
+#
+#   candidate   tag vX.Y.Z -> its commit (must be on main) -> the successful deploy.yml run
+#               for that commit -> the digest it pushed (its "image" artifact)
+#   quota       real-llm environment: at most one real eval a day (ledger on the
+#               eval-history branch) + a tiny Groq probe. Fails closed.
+#   real-eval   the 15-query development set on gpt-oss-120b, inside the candidate image,
+#               scored by the LLM judge. Safety must be 1.00; accuracy, grounding and
+#               completeness may fall at most 1/15 below the last released run. Fails closed
+#               if the run stops early (e.g. Groq's daily tokens run out mid-run).
+#   production  waits for Rohan's approval (GitHub Environment "production"), deploys the
+#               digest, smoke-tests production; on failure rolls back to the previous
+#               release's digest automatically and opens an issue; on success publishes the
+#               GitHub Release (digest, eval results) and marks the ledger record released.
+#
+# Quota override: a manual run (workflow_dispatch) with quota_override_reason set skips the
+# quota check and the real eval. Use it only when Groq's quota is exhausted; the reason is
+# recorded in the release notes and the ledger, and the production approval still applies.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (vX.Y.Z), already pushed and on main"
+        required: true
+      quota_override_reason:
+        description: "ONLY if Groq's quota is exhausted: release WITHOUT the real eval. Written into the release notes."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production  # releases and rollbacks never overlap
+  cancel-in-progress: false
+
+env:
+  OVERRIDE: ${{ inputs.quota_override_reason }}
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read  # find the deploy.yml run and download its "image" artifact
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      image: ${{ steps.digest.outputs.image }}
+      digest: ${{ steps.digest.outputs.digest }}
+      staging_run: ${{ steps.digest.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # tags and main's history
+
+      - name: Resolve the tag to a commit on main
+        id: resolve
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$tag' is not a vX.Y.Z tag"; exit 1; }
+          sha=$(git rev-list -n 1 "refs/tags/$tag") || { echo "::error::tag $tag not found"; exit 1; }
+          git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$tag ($sha) is not on main"; exit 1; }
+          if [ -n "$OVERRIDE" ] && [ "$(echo "$OVERRIDE" | tr -d '[:space:]' | wc -c)" -lt 20 ]; then
+            echo "::error::quota_override_reason must be a real written reason (at least 20 characters): it goes into the release notes"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Release $tag = commit $sha"
+
+      - name: Find the digest that passed staging for this commit
+        id: digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          # The deploy.yml run on main for this exact commit, completed successfully
+          # (build + mock eval gate + push + staging deploy + smoke tests).
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?head_sha=$SHA&branch=main&status=success&per_page=1" \
+                --jq '.workflow_runs[0].id // empty')
+          [ -n "$run" ] || { echo "::error::commit $SHA has no successful deploy.yml run on main: it hasn't passed staging"; exit 1; }
+          gh run download "$run" -n image -D image
+          python3 - <<'EOF'
+          import json, os
+          rec = json.load(open("image/image.json"))
+          assert rec["git_sha"] == os.environ["SHA"], f"artifact is for {rec['git_sha']}, not {os.environ['SHA']}"
+          assert rec["digest"].startswith("sha256:"), rec
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"image={rec['image']}\ndigest={rec['digest']}\n")
+          print(f"candidate: {rec['image']}@{rec['digest']}")
+          EOF
+          echo "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >> "$GITHUB_OUTPUT"
+
+  quota:
+    needs: candidate
+    if: ${{ !inputs.quota_override_reason }}  # no inputs on tag pushes: always runs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: real-llm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: eval-history
+          path: ledger
+      - name: Quota check (fails closed)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: python3 deploy/eval_gate/quota_check.py --history ledger/deploy/eval_gate/history
+
+  real-eval:
+    needs: [candidate, quota]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: real-llm
+    permissions:
+      contents: write  # push the ledger record to the eval-history branch
+    outputs:
+      record: ${{ steps.start.outputs.record }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}  # the gate code of the released commit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: eval-history
+          path: ledger
+
+      - name: Reference scores (last released run, else the graded real-mode run)
+        run: |
+          mkdir -p out && chmod 777 out
+          python3 deploy/eval_gate/history.py reference --dir ledger/deploy/eval_gate/history \
+            --fallback eval/results_real_llm.json --out out/reference.json
+
+      - name: Record the attempt BEFORE running (it counts against the daily limit even if it crashes)
+        id: start
+        run: |
+          rec=$(python3 deploy/eval_gate/history.py start --dir ledger/deploy/eval_gate/history \
+            --tag "${{ needs.candidate.outputs.tag }}" --sha "${{ needs.candidate.outputs.sha }}" \
+            --image "${{ needs.candidate.outputs.image }}" --digest "${{ needs.candidate.outputs.digest }}" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          echo "record=${rec#ledger/}" >> "$GITHUB_OUTPUT"
+          cd ledger
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "Real eval started: ${{ needs.candidate.outputs.tag }}" && git push -q origin eval-history
+
+      - name: Real-LLM eval inside the candidate image
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          ref="${{ needs.candidate.outputs.image }}@${{ needs.candidate.outputs.digest }}"
+          docker pull "$ref"
+          # Graded real-mode settings: 8 retries honouring Groq's retry-after (8,000 tokens/minute
+          # makes 429s routine), no per-call timeout. The key is passed by name, never on the line.
+          docker run --rm -e GROQ_API_KEY -e MOCK_LLM=false -e LLM_MAX_RETRIES=8 -e LLM_TIMEOUT_S= \
+            -e PYTHONPATH=/app -e NYKAA_REQUEST_LOG=/dev/null \
+            -v "$PWD/deploy/eval_gate:/gate:ro" -v "$PWD/out:/out" "$ref" \
+            python /gate/real_gate.py --reference /out/reference.json --out /out/real_eval.json
+
+      - name: Record the result in the ledger
+        if: always() && steps.start.outcome == 'success'
+        run: |
+          python3 deploy/eval_gate/history.py finish --record "ledger/${{ steps.start.outputs.record }}" --result out/real_eval.json
+          cd ledger && git add -A && git commit -q -m "Real eval finished: ${{ needs.candidate.outputs.tag }}" && git push -q origin eval-history
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: real-eval
+          path: out/
+          retention-days: 90
+
+  production:
+    needs: [candidate, quota, real-eval]
+    # Runs after a passing real eval, or on a manual override (quota and real eval skipped).
+    if: >-
+      always() && needs.candidate.result == 'success' &&
+      (needs.real-eval.result == 'success' ||
+       (inputs.quota_override_reason && needs.quota.result == 'skipped' && needs.real-eval.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment:
+      name: production  # required reviewer: Rohan approves before any of this runs
+      url: ${{ vars.SERVICE_URL }}
+    permissions:
+      contents: write  # create the GitHub Release; update the ledger
+      issues: write    # open an issue if production is rolled back
+      actions: read    # download this run's real-eval artifact
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.candidate.outputs.tag }}
+      SHA: ${{ needs.candidate.outputs.sha }}
+      IMAGE: ${{ needs.candidate.outputs.image }}
+      DIGEST: ${{ needs.candidate.outputs.digest }}
+      SERVICE_URL: ${{ vars.SERVICE_URL }}
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: eval-history
+          path: ledger
+
+      - name: Note the current production release (the rollback target)
+        id: previous
+        run: |
+          mkdir -p out
+          prev=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [ -n "$prev" ] && gh release download "$prev" -p release.json -D out/previous; then
+            python3 -c "import json; r=json.load(open('out/previous/release.json')); print(f\"tag={r['tag']}\nsha={r['git_sha']}\nref={r['image']}@{r['digest']}\")" >> "$GITHUB_OUTPUT"
+            echo "Rollback target: $prev"
+          else
+            echo "No earlier release: a failed deploy can't be rolled back automatically."
+          fi
+
+      - name: Deploy the candidate digest to production
+        run: |
+          [ -n "$SERVICE_URL" ] || { echo "::error::Environment 'production' needs variable SERVICE_URL"; exit 1; }
+          python3 deploy/render_deploy.py "$IMAGE@$DIGEST"
+
+      - name: Smoke tests against production
+        id: smoke
+        run: python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$SHA" --wait-s 1200 --real-mode-available true --out out/smoke_production.json
+
+      - name: Roll back automatically and open an issue
+        if: failure() && steps.smoke.outcome == 'failure'
+        env:
+          PREV_TAG: ${{ steps.previous.outputs.tag }}
+          PREV_SHA: ${{ steps.previous.outputs.sha }}
+          PREV_REF: ${{ steps.previous.outputs.ref }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$PREV_REF" ]; then
+            python3 deploy/render_deploy.py "$PREV_REF"
+            if python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$PREV_SHA" --wait-s 1200 --out out/smoke_rollback.json; then
+              outcome="Rolled back to $PREV_TAG (\`$PREV_REF\`); its smoke tests pass."
+            else
+              outcome="**Rollback to $PREV_TAG also failed its smoke tests: production needs attention now.**"
+            fi
+          else
+            outcome="**No earlier release to roll back to: production may be serving the failed build.**"
+          fi
+          {
+            echo "Release $TAG (\`$IMAGE@$DIGEST\`, commit $SHA) failed its production smoke tests."
+            echo
+            echo "$outcome"
+            echo
+            echo "Smoke test results:"
+            echo '```'
+            python3 -c "import json; [print(('PASS ' if c['ok'] else 'FAIL ') + c['check'] + ': ' + c['detail']) for c in json.load(open('out/smoke_production.json'))['checks']]" || true
+            echo '```'
+            echo "Run: $run_url"
+          } > out/issue.md
+          gh issue create --title "Production deploy of $TAG failed; $( [ -n "$PREV_REF" ] && echo "rolled back to $PREV_TAG" || echo "no rollback target")" \
+            --body-file out/issue.md
+          echo "::error::$outcome"
+          exit 1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: ${{ !inputs.quota_override_reason }}
+        with:
+          name: real-eval
+          path: out/real-eval
+
+      - name: Publish the GitHub Release
+        env:
+          RECORD: ${{ needs.real-eval.outputs.record }}
+          STAGING_RUN: ${{ needs.candidate.outputs.staging_run }}
+          DASHBOARD: ${{ vars.LANGFUSE_DASHBOARD_URL }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          from pathlib import Path
+          e = os.environ
+          release = {"tag": e["TAG"], "git_sha": e["SHA"], "image": e["IMAGE"], "digest": e["DIGEST"]}
+          Path("out/release.json").write_text(json.dumps(release, indent=2) + "\n")
+          lines = [f"**Image:** `{e['IMAGE']}@{e['DIGEST']}`", f"**Commit:** {e['SHA']}",
+                   f"**Staging run (build, mock eval gate, staging smoke tests):** {e['STAGING_RUN']}", ""]
+          override = e.get("OVERRIDE", "").strip()
+          if override:
+              lines += ["### Real-LLM eval: SKIPPED by manual override",
+                        f"Reason given: {override}", ""]
+          else:
+              r = json.load(open("out/real-eval/real_eval.json"))
+              ref = r["reference"]
+              lines += [f"### Real-LLM eval gate: {r['verdict'].upper()}",
+                        f"{r['completed']}/{r['queries']} queries on `{r['model']}`, {r['tokens']:,} tokens, {r['seconds']} s.",
+                        f"Reference: {ref['source']}. Rule: safety 1.00; others at most 1/15 below the reference.", "",
+                        "| Metric | This release | Reference |", "|---|---|---|"]
+              lines += [f"| {m} | {r['averages'][m]:.2f} | {ref['averages'][m]:.2f} |"
+                        for m in ("accuracy", "grounding", "completeness", "safety")]
+              lines += ["", "15 queries make real-mode scores noisy; that is why the 1/15 tolerance exists.", ""]
+          lines.append("**Production smoke tests:** passed (health, readiness, version, 3 canary questions, headers).")
+          if e.get("DASHBOARD"):
+              lines.append(f"**Traces:** {e['DASHBOARD']}")
+          Path("out/notes.md").write_text("\n".join(lines) + "\n")
+          EOF
+          assets="out/release.json out/smoke_production.json"
+          [ -z "$OVERRIDE" ] && assets="$assets out/real-eval/real_eval.json"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file out/notes.md $assets
+          url=$(gh release view "$TAG" --json url --jq .url)
+          echo "Released: $url" >> "$GITHUB_STEP_SUMMARY"
+          # Ledger: mark the eval record released (or add one recording the override).
+          cd ledger
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$RECORD" ]; then
+            python3 ../deploy/eval_gate/history.py released --record "$RECORD" --release-url "$url"
+          else
+            rec=$(python3 ../deploy/eval_gate/history.py start --dir deploy/eval_gate/history --tag "$TAG" --sha "$SHA" \
+              --image "$IMAGE" --digest "$DIGEST" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              --override-reason "$OVERRIDE")
+            python3 ../deploy/eval_gate/history.py released --record "$rec" --release-url "$url"
+          fi
+          git add -A && git commit -q -m "Released: $TAG" && git push -q origin eval-history
