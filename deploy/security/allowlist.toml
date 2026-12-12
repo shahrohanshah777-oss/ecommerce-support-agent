@@ -1,0 +1,88 @@
+# Accepted vulnerability findings: the ONLY way a known vulnerability passes CI.
+#
+# The PR pipeline (.github/workflows/ci.yml) fails on:
+#   * pip-audit: ANY known vulnerability in the image's Python packages (it reports no severity);
+#   * Trivy: HIGH or CRITICAL findings in the image that have a fixed version available.
+# An entry here lets one advisory through, for one package, until its review date. After that date
+# deploy/security/allowlist.py fails the pipeline until someone re-checks the advisory and either
+# upgrades the package or extends the date with a fresh reason. Every entry needs a reason a
+# reviewer can check.
+#
+# ids: every identifier of the advisory (PYSEC, GHSA, CVE), so each scanner finds its own name for it.
+
+[[accept]]
+ids = ["PYSEC-2026-311", "GHSA-f4j7-r4q5-qw2c", "CVE-2026-45829"]
+package = "chromadb"
+version = "1.5.9"
+review_by = 2027-01-31
+added = 2026-12-12
+reason = """Remote code execution through the Chroma HTTP server's collections endpoint. Not reachable: \
+the app embeds Chroma in-process (rag/index.py, chromadb.PersistentClient) and runs no Chroma server, so the \
+endpoint does not exist in the image. No fixed version exists (1.5.9 is the latest release, checked 2026-12-12)."""
+
+[[accept]]
+ids = ["PYSEC-2026-3814", "GHSA-36p7-vc44-83pf", "CVE-2026-45833"]
+package = "chromadb"
+version = "1.5.9"
+review_by = 2027-01-31
+added = 2026-12-12
+reason = """Code injection through the Chroma HTTP server's collection update endpoint (authenticated). \
+Not reachable: no Chroma server runs (in-process PersistentClient). No fixed version exists."""
+
+[[accept]]
+ids = ["PYSEC-2026-3815", "GHSA-xph7-9rjv-w5fr", "CVE-2026-45831"]
+package = "chromadb"
+version = "1.5.9"
+review_by = 2027-01-31
+added = 2026-12-12
+reason = """Cross-tenant access in the Chroma server's SimpleRBACAuthorizationProvider. Not reachable: no \
+Chroma server, no Chroma auth provider, one local tenant. No fixed version exists."""
+
+[[accept]]
+ids = ["PYSEC-2026-3813", "GHSA-2wm9-hf6c-p5cr", "CVE-2026-45830"]
+package = "chromadb"
+version = "1.5.9"
+review_by = 2027-01-31
+added = 2026-12-12
+reason = """Missing tenant authorization in the Chroma server API. Not reachable: no Chroma server runs. \
+No fixed version exists."""
+
+[[accept]]
+ids = ["PYSEC-2026-4404", "GHSA-gxwc-9pfr-x84p", "CVE-2026-111186"]
+package = "orjson"
+version = "3.13.0"
+review_by = 2027-01-31
+added = 2026-12-12
+reason = """Heap overflow in orjson.dumps() for lists mixing strings and numbers. The app's code never calls \
+orjson. It is installed for chromadb, which imports it only in its HTTP client and server modules (not used by \
+the in-process PersistentClient), and for langsmith (LangSmith tracing is not configured). FastAPI uses it only \
+for ORJSONResponse, which the app does not use. No fixed version exists (3.13.0 is the latest release, checked \
+2026-12-12). Upgrade as soon as one is released."""
+
+[[accept]]
+ids = ["PYSEC-2026-4405", "GHSA-xx49-6mph-j9xm", "CVE-2026-111189"]
+package = "orjson"
+version = "3.13.0"
+review_by = 2027-01-31
+added = 2026-12-12
+reason = """Use-after-free in orjson.loads() when given a released memoryview. The app never passes \
+memoryviews to orjson (it does not call orjson at all). No fixed version exists."""
+
+[[accept]]
+ids = ["PYSEC-2026-4403", "GHSA-8w9h-qcf8-jg86", "CVE-2026-111182"]
+package = "orjson"
+version = "3.13.0"
+review_by = 2027-01-31
+added = 2026-12-12
+reason = """Hash-collision key confusion in orjson.loads(). The app does not parse request JSON with orjson \
+(see GHSA-gxwc-9pfr-x84p for where orjson is imported), and no authorization decision depends on JSON parsed by it. No fixed \
+version exists."""
+
+[[accept]]
+ids = ["PYSEC-2026-4406", "GHSA-x24x-6cph-g679", "CVE-2026-120506"]
+package = "orjson"
+version = "3.13.0"
+review_by = 2027-01-31
+added = 2026-12-12
+reason = """Heap overflow in orjson.dumps() for nested arrays. Same exposure as GHSA-gxwc-9pfr-x84p: only \
+reached through chromadb/langsmith internals, not with request data by the app's code. No fixed version exists."""
