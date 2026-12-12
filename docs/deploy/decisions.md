@@ -219,3 +219,10 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - one canary per path through the pipeline, with the eval set's own expected answers: retrieval (Q01), the order tool (Q06) and the injection guardrail (Q14).
 
   Standard library only, so it runs on a bare runner.
+- **The transcript check retries once, from a fresh index.**
+  - On 2026-12-12, 1 of 5 `tests.yml` runs failed: in `transcripts/grounded_answers.txt`, the out-of-scope query's 3rd retrieved chunk was `12_escalation_matrix` (0.255) instead of `11_international_shipping` (0.265).
+  - The PR run on the same commit passed, so this was a retrieval miss in Chroma's approximate (HNSW) index, not a code change. The answer, a refusal, was the same.
+  - It did not reproduce in 18 local rebuilds (fresh and rebuilt in place). `rag/index.py` already records one earlier occurrence.
+  - A failing check now regenerates everything from a freshly built index and checks again. Mock mode is otherwise deterministic, so a real change fails both times, and a flake leaves a warning on the run.
+  - Making the graded retrieval exact (for example, brute-force search) would change graded code, so it is left as an open option.
+
