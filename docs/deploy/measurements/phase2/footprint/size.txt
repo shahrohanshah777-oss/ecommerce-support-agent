@@ -1,0 +1,2 @@
+uncompressed_bytes=1280037408
+gzip_bytes=521946209

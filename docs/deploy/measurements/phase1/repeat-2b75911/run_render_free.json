@@ -1,0 +1,71 @@
+{
+  "label": "production",
+  "profile": "render-free",
+  "docker_args": [
+    "--memory=512m",
+    "--memory-swap=512m",
+    "--cpus=0.1"
+  ],
+  "cold_start_to_health_s": 78.5,
+  "ready_last_status": 503,
+  "memory_after_startup": {
+    "cgroup_current_mb": 328.4,
+    "cgroup_peak_mb": 361.1,
+    "cgroup_anon_mb": 317.8,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 410.1,
+    "process_peak_rss_mb": 413.4
+  },
+  "first_ask": {
+    "status": 200,
+    "latency_ms": 1700.5,
+    "pipeline_status": "answered"
+  },
+  "memory_after_first_ask": {
+    "cgroup_current_mb": 342.6,
+    "cgroup_peak_mb": 361.1,
+    "cgroup_anon_mb": 331.4,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 425.0,
+    "process_peak_rss_mb": 425.0
+  },
+  "warm_ask": {
+    "requests": 10,
+    "ok": 10,
+    "p50_ms": 1450.0,
+    "p95_ms": 1593.5,
+    "max_ms": 1593.5
+  },
+  "memory_after_11_asks": {
+    "cgroup_current_mb": 402.3,
+    "cgroup_peak_mb": 404.9,
+    "cgroup_anon_mb": 391.2,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 483.7,
+    "process_peak_rss_mb": 483.7
+  },
+  "websocket_chat": [
+    {
+      "latency_ms": 4201.0,
+      "status": "answered"
+    },
+    {
+      "latency_ms": 2501.0,
+      "status": "answered"
+    }
+  ],
+  "memory_after_websocket": {
+    "cgroup_current_mb": 401.6,
+    "cgroup_peak_mb": 415.8,
+    "cgroup_anon_mb": 390.3,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 484.0,
+    "process_peak_rss_mb": 484.0
+  },
+  "final_state": {
+    "running": true,
+    "oom_killed": false,
+    "exit_code": 0
+  },
+  "log_tail": "o small. Can I swap it for a bigger size?\", \"pii_masked\": {}, \"injection_matched\": [], \"pipeline_status\": \"answered\", \"intent\": \"policy\", \"tools\": {\"rag_lookup\": 1, \"check_order_status\": 0}, \"grounded_check\": true}\n{\"@timestamp\": \"2026-12-11T11:29:44.347+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"http_request\", \"trace_id\": \"0f2169e0d83247338ed3df6871df1079\", \"latency_ms\": 1300.8, \"method\": \"POST\", \"path\": \"/ask\", \"status_code\": 200, \"session_id\": \"m-9\", \"query\": \"My perfume bottle arrived broken. What should I do?\", \"pii_masked\": {}, \"injection_matched\": [], \"pipeline_status\": \"answered\", \"intent\": \"policy\", \"tools\": {\"rag_lookup\": 1, \"check_order_status\": 0}, \"grounded_check\": true}\n{\"@timestamp\": \"2026-12-11T11:29:45.748+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"http_request\", \"trace_id\": \"6bcbb6f51eff49588e83e090ac444185\", \"latency_ms\": 1399.0, \"method\": \"POST\", \"path\": \"/ask\", \"status_code\": 200, \"session_id\": \"m-10\", \"query\": \"Can you deliver my order to an address in London?\", \"pii_masked\": {}, \"injection_matched\": [], \"pipeline_status\": \"answered\", \"intent\": \"policy\", \"tools\": {\"rag_lookup\": 1, \"check_order_status\": 0}, \"grounded_check\": true}\n{\"@timestamp\": \"2026-12-11T11:29:46.245+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"ws_connect\", \"trace_id\": \"9a1fab12ac614d828730a2d3930c707c\", \"latency_ms\": null, \"session_id\": \"measure-ws\"}\n{\"@timestamp\": \"2026-12-11T11:29:50.445+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"ws_message\", \"trace_id\": \"8c9988bb1bd44d1c92cd8cda4ccd2314\", \"latency_ms\": 4199.6, \"connection_id\": \"9a1fab12ac614d828730a2d3930c707c\", \"turn\": 1, \"status_code\": 200, \"session_id\": \"measure-ws\", \"query\": \"Where is my order NYK-1009?\", \"pii_masked\": {}, \"injection_matched\": [], \"pipeline_status\": \"answered\", \"intent\": \"order_status\", \"tools\": {\"rag_lookup\": 1, \"check_order_status\": 1}, \"grounded_check\": true}\n{\"@timestamp\": \"2026-12-11T11:29:51.947+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"http_request\", \"trace_id\": \"27536da2972d4ffcb1765dc7ad4ddce8\", \"latency_ms\": 100.9, \"method\": \"GET\", \"path\": \"/health\", \"status_code\": 200}\n{\"@timestamp\": \"2026-12-11T11:29:52.946+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"ws_message\", \"trace_id\": \"c300c64970e74b618149cfc3375cd0a6\", \"latency_ms\": 2499.7, \"connection_id\": \"9a1fab12ac614d828730a2d3930c707c\", \"turn\": 2, \"status_code\": 200, \"session_id\": \"measure-ws\", \"query\": \"How many days do I have to return it?\", \"pii_masked\": {}, \"injection_matched\": [], \"pipeline_status\": \"answered\", \"intent\": \"order_status\", \"tools\": {\"rag_lookup\": 1, \"check_order_status\": 1}, \"grounded_check\": true}\n{\"@timestamp\": \"2026-12-11T11:29:52.948+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"ws_disconnect\", \"trace_id\": \"9a1fab12ac614d828730a2d3930c707c\", \"latency_ms\": null, \"session_id\": \"measure-ws\", \"turns\": 2, \"code\": 1000, \"reason\": \"client disconnected\"}\nINFO:     172.17.0.1:34500 - \"WebSocket /ws/chat/measure-ws\" [accepted]\nINFO:     connection open\n"
+}

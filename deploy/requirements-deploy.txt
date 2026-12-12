@@ -1,0 +1,46 @@
+# Runtime dependencies of the DEPLOYED image (deploy/Dockerfile). requirements.txt stays
+# the source of truth for development, tests and the graded demos, and is not edited.
+#
+# Same pins as requirements.txt, except:
+#   - sentence-transformers is left out: it pulls in torch (+411 MiB RSS at import,
+#     ~830 MB on disk) and the image computes embeddings with onnxruntime instead
+#     (EMBEDDING_BACKEND=onnx; docs/deploy/decisions.md P2);
+#   - pytest is left out (tests don't run inside the production image);
+#   - two packages the deployed code uses directly are pinned explicitly.
+# tests/test_deploy_requirements.py fails if a shared pin drifts from requirements.txt.
+#
+# Transitive versions are fixed by deploy/constraints-deploy.txt (the Linux image
+# measured in Phase 0), so a rebuild resolves the same versions.
+
+# Python 3.12. Direct dependencies pinned to the versions this project was built and tested with.
+
+# Agents / orchestration
+crewai==1.15.33
+autogen-agentchat==0.7.5
+autogen-core==0.7.5
+# [openai]: OpenAIChatCompletionClient for the optional real-LLM mode (MOCK_LLM=false)
+autogen-ext[openai]==0.7.5
+openai==2.54.0
+tiktoken==0.14.0
+aiofiles==24.1.0
+langchain-core==1.7.3
+
+# RAG (local, free)
+chromadb==1.5.9
+
+# API
+fastapi==0.162.0
+uvicorn==0.54.0
+websockets==17.3
+httpx==0.28.1
+pydantic==2.12.5
+
+
+# Resolver pins: autogen-core requires protobuf~=5.29; without these pins pip
+# silently falls back to the legacy autogen-agentchat 0.2.x (no RoundRobinGroupChat).
+protobuf==5.29.6
+googleapis-common-protos==1.75.0
+
+# Used directly by the deployed code
+huggingface_hub==2.4.0      # image build time only: downloads the pinned ONNX model (rag/onnx_embedder.py)
+pydantic-settings==2.16.4   # api/settings.py (already installed transitively; pinned because we import it)

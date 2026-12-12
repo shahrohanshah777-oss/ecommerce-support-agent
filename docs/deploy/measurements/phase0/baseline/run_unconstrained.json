@@ -1,0 +1,66 @@
+{
+  "label": "baseline",
+  "profile": "unconstrained",
+  "docker_args": [],
+  "cold_start_to_health_s": 6.3,
+  "memory_after_startup": {
+    "cgroup_current_mb": 491.2,
+    "cgroup_peak_mb": 494.5,
+    "cgroup_anon_mb": 472.0,
+    "cgroup_file_mb": 0.9,
+    "process_rss_mb": 670.4,
+    "process_peak_rss_mb": 670.4
+  },
+  "first_ask": {
+    "status": 200,
+    "latency_ms": 263.3,
+    "pipeline_status": "answered"
+  },
+  "memory_after_first_ask": {
+    "cgroup_current_mb": 517.6,
+    "cgroup_peak_mb": 521.4,
+    "cgroup_anon_mb": 497.9,
+    "cgroup_file_mb": 0.9,
+    "process_rss_mb": 777.1,
+    "process_peak_rss_mb": 779.7
+  },
+  "warm_ask": {
+    "requests": 10,
+    "ok": 10,
+    "p50_ms": 86.3,
+    "p95_ms": 96.4,
+    "max_ms": 96.4
+  },
+  "memory_after_11_asks": {
+    "cgroup_current_mb": 526.4,
+    "cgroup_peak_mb": 541.7,
+    "cgroup_anon_mb": 506.0,
+    "cgroup_file_mb": 0.9,
+    "process_rss_mb": 794.8,
+    "process_peak_rss_mb": 809.4
+  },
+  "websocket_chat": [
+    {
+      "latency_ms": 86.8,
+      "status": "answered"
+    },
+    {
+      "latency_ms": 83.5,
+      "status": "answered"
+    }
+  ],
+  "memory_after_websocket": {
+    "cgroup_current_mb": 535.3,
+    "cgroup_peak_mb": 541.7,
+    "cgroup_anon_mb": 514.9,
+    "cgroup_file_mb": 0.9,
+    "process_rss_mb": 803.9,
+    "process_peak_rss_mb": 809.4
+  },
+  "final_state": {
+    "running": true,
+    "oom_killed": false,
+    "exit_code": 0
+  },
+  "log_tail": "INFO:     172.17.0.1:46962 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:46964 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:46978 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:46994 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:47006 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:47022 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:47038 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:47044 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:47046 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:47054 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:47070 - \"POST /ask HTTP/1.1\" 200 OK\n  return _SESSIONS.setdefault(session_id, InMemoryChatMessageHistory())\n\nLoading weights:   0%|          | 0/103 [00:00<?, ?it/s]\nLoading weights: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 103/103 [00:00<00:00, 11964.48it/s]\nINFO:     172.17.0.1:47084 - \"WebSocket /ws/chat/measure-ws\" [accepted]\nINFO:     connection open\n"
+}

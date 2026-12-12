@@ -1,0 +1,73 @@
+name: measure-real-mode
+
+# Memory and latency of the production image in REAL-LLM mode (Groq gpt-oss-120b),
+# under Render's free limits (512 MB, 0.1 CPU).
+#
+# Phase 1 ran it with MOCK_LLM=false (whole process real). Phase 2 runs it the way
+# production will: MOCK_LLM=true stays the default, REAL_MODE_AVAILABLE=true, and
+# each /ask asks for "mode": "real", so the answer goes through the per-request
+# switch and the quota guard. The run records which mode answered and the guard's
+# /limits before and after (tokens charged = Groq-reported usage).
+#
+# Spends Groq free-tier quota: exactly 2 real /ask requests, about 4,000-6,800
+# tokens each (README), out of 200,000 tokens/day. They are sent 65 s apart
+# because the free tier allows 8,000 tokens per minute.
+#
+# The key lives only in the GitHub Environment "real-llm" (limited to main and
+# production-deployment). It is exposed to one step and passed to Docker by name
+# (docker -e GROQ_API_KEY), so the value never appears on a command line; GitHub
+# also masks it in logs.
+
+on:
+  push:
+    branches: [production-deployment]
+    paths:
+      - ".github/workflows/measure-real-mode.yml"  # only this file: every run spends quota
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-real-mode  # never two runs at once (quota)
+  cancel-in-progress: false
+
+jobs:
+  measure-real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: real-llm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build the production image
+        run: |
+          mkdir -p out
+          docker build -f deploy/Dockerfile -t measure:production \
+            --build-arg GIT_SHA=${{ github.sha }} --build-arg BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ) .
+          echo "commit: ${{ github.sha }}" > out/runner.txt
+
+      - name: Install the measurement client
+        run: pip install websockets==17.3
+
+      - name: Measure per-request real mode under Render free limits (2 real requests)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          if [ -z "$GROQ_API_KEY" ]; then echo "::error::GROQ_API_KEY is not set in environment real-llm"; exit 1; fi
+          python deploy/measure/measure_container.py measure:production --label production-real \
+            --profile render-free --asks 2 --no-websocket --pause-s 65 \
+            --pass-env GROQ_API_KEY --set-env MOCK_LLM=true --set-env REAL_MODE_AVAILABLE=true \
+            --set-env APP_ENV=staging --ask-mode real \
+            --out out/run_real_per_request_render_free.json
+
+      - name: Print results
+        if: always()
+        run: cat out/*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: measurements-real-mode
+          path: out/
+          retention-days: 30
