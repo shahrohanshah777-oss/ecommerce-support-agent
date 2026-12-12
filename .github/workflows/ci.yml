@@ -205,9 +205,10 @@ jobs:
           SECRETS_MD: ${{ needs.secrets.outputs.md }}
           IMAGE_MD: ${{ needs.image.outputs.md }}
           RESULTS: "lint=${{ needs.lint.result }} secrets=${{ needs.secrets.result }} image=${{ needs.image.result }}"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}  # a PR run's github.sha is a temporary merge commit
         run: |
           {
-            echo "## CI gate for ${GITHUB_SHA::7}"
+            echo "## CI gate for ${HEAD_SHA::7}"
             echo
             if [[ "$RESULTS" == *failure* || "$RESULTS" == *cancelled* ]]; then echo "**Result: blocked** ($RESULTS)"; else echo "**Result: all checks passed**"; fi
             echo

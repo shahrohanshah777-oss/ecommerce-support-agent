@@ -43,14 +43,20 @@ jobs:
       - name: Run the test suite
         run: python -m pytest -q
 
-      - name: Regenerate every demo transcript
-        run: python run_all_demos.py
+      # The test suite builds chroma_db; the demos then re-upsert it in place from another
+      # process. Both CI transcript flakes so far followed that sequence, and both passed
+      # from a freshly built index, so the demos start from a fresh one (built by
+      # demos.chunk_indexing, as on a clean clone). Not reproduced locally: a hypothesis.
+      - name: Regenerate every demo transcript (from a fresh index)
+        run: |
+          rm -rf chroma_db
+          python run_all_demos.py
 
       # Graded behaviour must not change (CLAUDE.md constraint 2): the regenerated transcripts
       # and eval results must equal the committed ones, masking only what differs on every
       # run by design (generation time, trace IDs, ports, timings).
       #
-      # Known flake (2026-12-12, 1 of 5 runs): on a fresh Linux runner Chroma's approximate
+      # Known flake (2026-12-12, 2 of 7 runs before the fresh-index step above): on a fresh Linux runner Chroma's approximate
       # (HNSW) search once returned a different 3rd chunk for one out-of-scope demo query
       # (transcripts/grounded_answers.txt; the answer itself, a refusal, was unchanged). It
       # did not reproduce locally in 18 rebuilds. So a failure is re-checked once from a
