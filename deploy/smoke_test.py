@@ -13,6 +13,7 @@
      - order tool:        Q06, cancel NYK-1001 -> source orders_dataset, "NYK-1001" ... "Placed"
      - guardrail:         Q14, prompt injection -> status blocked_injection
 5. Security headers are present (CSP, nosniff, HSTS).
+6. Optionally, whether real-LLM mode is available (--real-mode-available).
 
 Standard library only. Exit 0 if everything passes, 1 otherwise, with a line per check.
 Writes a JSON report with --out.
@@ -73,6 +74,8 @@ def main() -> int:
     ap.add_argument("--url", required=True)
     ap.add_argument("--sha", required=True, help="git SHA the deployed service must report")
     ap.add_argument("--wait-s", type=float, default=900)
+    ap.add_argument("--real-mode-available", choices=("true", "false"),
+                    help="also check /version's real_mode_available (production: true, staging: false)")
     ap.add_argument("--out")
     args = ap.parse_args()
     base = args.url.rstrip("/")
@@ -107,6 +110,10 @@ def main() -> int:
         check("/ready", status == 200 and not bad, f"HTTP {status}, not ok: {bad or 'none'}")
 
         check("default mode is mock", version.get("mode") == "mock", f"mode={version.get('mode')!r}")
+        if args.real_mode_available:
+            want = args.real_mode_available == "true"
+            check(f"real mode available = {want}", version.get("real_mode_available") is want,
+                  f"real_mode_available={version.get('real_mode_available')!r}")
 
         for i, c in enumerate(CANARIES):
             t = time.perf_counter()
