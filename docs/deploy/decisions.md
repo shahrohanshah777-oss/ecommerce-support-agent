@@ -84,8 +84,69 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - model and index baked in, non-root user (uid 10001), `HF_HUB_OFFLINE=1`.
 - **Uvicorn settings:**
   - 1 worker (memory);
-  - `--proxy-headers --forwarded-allow-ips='*'`: the client IP is needed for per-IP rate limits, and the container is reachable only through the host's proxy;
+  - `--proxy-headers --forwarded-allow-ips='*'`: the client IP is needed for per-IP rate limits, and the container is reachable only through the host's proxy. **Corrected in Phase 2:** uvicorn then uses the client-writable first entry, so the limits don't rely on it (see below);
   - `--timeout-graceful-shutdown 25`;
   - port from `$PORT`, which Render sets.
 - **Real-mode timeouts in the image:** `LLM_MAX_RETRIES=2`, `LLM_TIMEOUT_S=60` (the laptop default stays 8 retries and SDK timeouts). One request can't hold a worker thread for many minutes; Phase 2's quota guard decides what happens on 429s.
 - **onnxruntime in the image: `ONNX_THREADS=1`, `ONNX_MEM_ARENA=false`.** With 0.1 CPU, more threads only contend for the same CPU quota. Turning the memory arena off is meant to cut the embedder's +155 MiB (Phase 0); whether it does is measured in `measurements/phase1.md`. Equivalence is checked with exactly these settings.
+
+## 2026-12-12: Phase 2 (hardening for the public internet)
+
+### Approved by Rohan on 2026-12-12
+
+**Real-mode quota guard: an in-memory budget plus per-client caps.** The daily budget (40,000 tokens, P5) is counted inside the app.
+- Groq's response headers report tokens per *minute* and requests per *day*, never tokens per day, and Groq has no usage API (rate-limits page, read 2026-12-12). So the count can't be read back from Groq.
+- Render's free instance forgets the count when it sleeps after 15 idle minutes or restarts. Someone could use the budget, wait, and use it again.
+- Accepted, with these limits:
+  - 2 real answers per client per day;
+  - one real answer at a time;
+  - a real answer starts only if a worst-case one (`TOKEN_BUDGET` = 8,500 tokens) still fits;
+  - after a 429, real mode pauses for Groq's `retry-after` (60 s if the header is missing).
+- Worst case: Groq's own daily limit runs out, the release eval (Phase 3) finds no quota and **fails closed**, and a release waits a day. Nothing unsafe ships.
+- Rejected alternatives:
+  - demo traffic on gpt-oss-20b (a different model from the one the gate measures);
+  - an access code for real mode (casual visitors couldn't try it);
+  - an external counter store (a new account, secret and network dependency).
+
+### Made (routine)
+
+- **The production app is built from `api/main.py`'s pieces, not by modifying `api.main.app`.** Phase 1 added `/ready` and `/version` to the graded app object itself. Now `api/production.py` builds its own FastAPI app:
+  - it reuses the graded routes (`/health`) and the graded request-logging middleware unchanged;
+  - it adds hardened `/ask`, `/add-document` and `/ws/chat/{id}`, which call the same `pipeline.handle`, `to_response` and `add_document`.
+
+  Tests or demos that import `api.main` see exactly the old app, even in the same process.
+- **Per-request mode uses a context variable behind `config.MOCK_LLM`.**
+  - Every LLM call site reads `config.MOCK_LLM` when it runs. `api/hardening.py` swaps the `config` module's class for a subclass whose `MOCK_LLM` property reads a context variable. Python documents this under "Customizing module attribute access".
+  - A real-mode request sets the variable only for itself. CrewAI copies the context wherever it switches threads (checked in its source: `task.py`, `agent/core.py`, `agents/agent_executor.py`), and asyncio tasks copy it too.
+  - Any code path that misses it sees the process default, which is mock in the image. So a mix-up can only fall back to mock; it can never spend quota on a mock request.
+  - Assignments to `config.MOCK_LLM` (tests) still set the process default.
+  - Rejected: a global lock that switches the whole process between modes. A real answer takes 6 to 60 s, and every mock request would wait behind it.
+- **The answer cache is keyed by mode.** `rag/generate.py` caches answers by query only. Without a mode in the key, a cached mock answer would be returned for a real-mode request. The production layer wraps the same bounded cache (`rag/cache.py` is unchanged) and prefixes every key with the mode.
+- **Client identity: the X-Forwarded-For entry the proxy appended.**
+  - Render's docs don't say which client-IP headers its proxy sets (web services, FAQ, free and WebSocket pages, read 2026-12-12).
+  - Uvicorn with `--forwarded-allow-ips='*'` takes the **first** X-Forwarded-For entry (checked in uvicorn 0.54.0's source). The client can write that entry, so the Phase 1 note that this was "safe" was wrong for rate limiting.
+  - The limits use the entry `TRUSTED_PROXY_HOPS` (1 in the image) places from the end, which only the proxy writes. If Render has more than one proxy layer, that entry would be a proxy's address. The limits would then be shared and stricter, never bypassable.
+  - **Phase 3 checks the real header on staging.**
+  - Logs carry a per-process HMAC pseudonym of the IP (`client`), never the IP.
+- **Limits (environment variables; defaults in `api/settings.py`):**
+  - per client: 10 `/ask` per minute, 10 WebSocket messages per minute, 3 WebSocket connections;
+  - at most 4 answers in progress in all, HTTP and WebSocket together. Beyond that it's 503 with `Retry-After: 5` rather than a queue: at 0.1 CPU a queue only makes every request slow, and in-flight requests hold memory;
+  - 16 KiB request body. A POST without Content-Length (chunked) is refused with 411, because uvicorn stops reading at Content-Length, which makes the declared length the real ceiling;
+  - 16 KiB WebSocket messages, enforced by uvicorn's `--ws-max-size` (close code 1009);
+  - WebSockets: 20 connections in all, a 5-minute idle limit and a 15-minute lifetime.
+- **Session memory is bounded.** Sessions live in `memory._SESSIONS`, one per `session_id`, so random session IDs would grow memory without limit. The production layer keeps at most 500 sessions (oldest dropped first) and 20 messages per session. `memory.py` is unchanged.
+- **`/add-document` in staging and production:**
+  - without `ADMIN_TOKEN` it's disabled (403);
+  - with one, it needs `Authorization: Bearer <token>`, compared in constant time;
+  - 5 failures per client per 5 minutes lock that client out (429), even with the right token;
+  - every use and refusal is logged (`admin_add_document`), and the token is never logged.
+
+  Note: documents added on Render live only until the instance restarts (no persistent disk on the free tier).
+- **WebSockets accept only the service's own origin** (or `ALLOWED_ORIGINS`). Browsers open WebSockets from any site, and CORS doesn't apply to them. Clients without an Origin header (non-browser) are allowed, but they're rate-limited like everyone else.
+- **CORS:** `CORSMiddleware` with no allowed origins by default. The chat page (Phase 6) is served from the same origin and needs none.
+- **Security headers on every response:**
+  - `Content-Security-Policy`: `default-src 'self'`, no framing. `/docs` and `/redoc` get a policy that allows jsDelivr, where FastAPI's Swagger UI and ReDoc load from;
+  - `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`;
+  - `Strict-Transport-Security` in staging and production.
+- **Real mode is off in the image (`REAL_MODE_AVAILABLE=false`).** The production service turns it on in Phase 3. Staging leaves it off, because it shares the Groq organisation's quota (Groq's limits apply per organisation).
+- **`GET /limits`** reports the limits and today's real-mode quota (tokens left, answers left for the caller), for the chat page's note in Phase 6.
