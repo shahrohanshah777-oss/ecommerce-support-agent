@@ -1,0 +1,74 @@
+{
+  "label": "production-real",
+  "profile": "render-free",
+  "docker_args": [
+    "--memory=512m",
+    "--memory-swap=512m",
+    "--cpus=0.1"
+  ],
+  "env_passed": [
+    "GROQ_API_KEY"
+  ],
+  "env_set": [
+    "MOCK_LLM=false",
+    "APP_ENV=staging"
+  ],
+  "cold_start_to_health_s": 45.2,
+  "ready_last_body": {
+    "status": "ready",
+    "checks": {
+      "index": "ok",
+      "embedding_model": "ok",
+      "llm_settings": "ok"
+    },
+    "warm_up": {
+      "attempts": 1,
+      "seconds": 3.89
+    }
+  },
+  "cold_start_to_ready_s": 46.5,
+  "ready_last_status": 200,
+  "memory_after_startup": {
+    "cgroup_current_mb": 334.8,
+    "cgroup_peak_mb": 350.7,
+    "cgroup_anon_mb": 323.8,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 405.5,
+    "process_peak_rss_mb": 426.0
+  },
+  "first_ask": {
+    "status": 200,
+    "latency_ms": 9132.3,
+    "pipeline_status": "answered",
+    "answer_chars": 68
+  },
+  "memory_after_first_ask": {
+    "cgroup_current_mb": 351.0,
+    "cgroup_peak_mb": 354.5,
+    "cgroup_anon_mb": 339.0,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 434.7,
+    "process_peak_rss_mb": 434.7
+  },
+  "warm_ask": {
+    "requests": 1,
+    "ok": 1,
+    "p50_ms": 5955.4,
+    "p95_ms": 5955.4,
+    "max_ms": 5955.4
+  },
+  "memory_after_2_asks": {
+    "cgroup_current_mb": 358.6,
+    "cgroup_peak_mb": 365.6,
+    "cgroup_anon_mb": 346.3,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 442.0,
+    "process_peak_rss_mb": 442.0
+  },
+  "final_state": {
+    "running": true,
+    "oom_killed": false,
+    "exit_code": 0
+  },
+  "log_tail": "2d14c4157ac30c466937bed49\", \"latency_ms\": 199.2, \"method\": \"GET\", \"path\": \"/health\", \"status_code\": 200}\n{\"@timestamp\": \"2026-12-12T06:40:30.807+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"http_request\", \"trace_id\": \"45f835fed1664d33aaa1869fceaa2510\", \"latency_ms\": 9039.2, \"method\": \"POST\", \"path\": \"/ask\", \"status_code\": 200, \"session_id\": \"m-0\", \"query\": \"How many days do I get to return a home decor item?\", \"pii_masked\": {}, \"injection_matched\": [], \"pipeline_status\": \"answered\", \"intent\": \"policy\", \"tools\": {\"rag_lookup\": 1, \"check_order_status\": 0}, \"grounded_check\": true}\n{\"@timestamp\": \"2026-12-12T06:40:56.169+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"http_request\", \"trace_id\": \"0d829b60fc564dcda876d2b2cc0ed253\", \"latency_ms\": 94.8, \"method\": \"GET\", \"path\": \"/health\", \"status_code\": 200}\n{\"@timestamp\": \"2026-12-12T06:41:28.177+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"http_request\", \"trace_id\": \"796bf6cddcab4529bd2a80d532b7e885\", \"latency_ms\": 2.7, \"method\": \"GET\", \"path\": \"/health\", \"status_code\": 200}\n{\"@timestamp\": \"2026-12-12T06:41:41.930+00:00\", \"service\": \"nykaa-support-agent\", \"event\": \"http_request\", \"trace_id\": \"810c6f9cce1c4b058d35e95cbf6e3f31\", \"latency_ms\": 5953.5, \"method\": \"POST\", \"path\": \"/ask\", \"status_code\": 200, \"session_id\": \"m-1\", \"query\": \"I paid cash on delivery and sent the item back. How will I get my money?\", \"pii_masked\": {}, \"injection_matched\": [], \"pipeline_status\": \"answered\", \"intent\": \"policy\", \"tools\": {\"rag_lookup\": 1, \"check_order_status\": 0}, \"grounded_check\": true}\n/app/memory.py:30: LangChainDeprecationWarning: The class `InMemoryChatMessageHistory` was deprecated in LangChain 1.6.4 and will be removed in 2.0.0 See the short-term memory documentation for recommended alternatives: https://docs.langchain.com/oss/python/langchain/short-term-memory\n  return _SESSIONS.setdefault(session_id, InMemoryChatMessageHistory())\nUsing an approximate input token count for model 'openai/gpt-oss-120b': assuming one token per four characters because a native token count is unavailable.\nWARNING:crewai.llms.base_llm:Using an approximate input token count for model 'openai/gpt-oss-120b': assuming one token per four characters because a native token count is unavailable.\nWARNING:crewai.llms.base_llm:Using an approximate input token count for model 'openai/gpt-oss-120b': assuming one token per four characters because a native token count is unavailable.\nWARNING:crewai.llms.base_llm:Using an approximate input token count for model 'openai/gpt-oss-120b': assuming one token per four characters because a native token count is unavailable.\nWARNING:crewai.llms.base_llm:Using an approximate input token count for model 'openai/gpt-oss-120b': assuming one token per four characters because a native token count is unavailable.\nWARNING:crewai.llms.base_llm:Using an approximate input token count for model 'openai/gpt-oss-120b': assuming one token per four characters because a native token count is unavailable.\n"
+}

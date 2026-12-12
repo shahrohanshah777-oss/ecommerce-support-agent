@@ -1,7 +1,8 @@
 name: tests
 
 # Proves the project reproduces on a clean Linux machine: install, run the test
-# suite and regenerate every demo transcript, all under MOCK_LLM with no API keys.
+# suite and regenerate every demo transcript, all under MOCK_LLM with no API keys,
+# then checks the transcripts came out unchanged. Part of the PR gate with ci.yml.
 # The only network use is the one-time download of dependencies and the local
 # embedding model (cached between runs).
 
@@ -42,5 +43,27 @@ jobs:
       - name: Run the test suite
         run: python -m pytest -q
 
-      - name: Regenerate every demo transcript
-        run: python run_all_demos.py
+      # The test suite builds chroma_db; the demos then re-upsert it in place from another
+      # process. Both CI transcript flakes so far followed that sequence, and both passed
+      # from a freshly built index, so the demos start from a fresh one (built by
+      # demos.chunk_indexing, as on a clean clone). Not reproduced locally: a hypothesis.
+      - name: Regenerate every demo transcript (from a fresh index)
+        run: |
+          rm -rf chroma_db
+          python run_all_demos.py
+
+      # Graded behaviour must not change (CLAUDE.md constraint 2): the regenerated transcripts
+      # and eval results must equal the committed ones, masking only what differs on every
+      # run by design (generation time, trace IDs, ports, timings).
+      #
+      # Known flake (2026-12-12, 2 of 7 runs, before the fresh-index step above): Chroma's
+      # search missed a chunk (a 3rd result in grounded_answers.txt, a top-1 result in
+      # idk_calibration.txt). Not reproduced locally. A failure is re-checked once from a
+      # freshly built index: a real change fails both times, a flake leaves a warning.
+      - name: Check transcripts and eval results are unchanged
+        run: |
+          if python deploy/check_transcripts.py; then exit 0; fi
+          echo "::warning::Transcript check failed; regenerating from a fresh index once to tell a real change from the known retrieval flake"
+          rm -rf chroma_db
+          python run_all_demos.py > /dev/null
+          python deploy/check_transcripts.py

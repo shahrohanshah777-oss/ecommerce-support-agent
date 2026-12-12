@@ -1,0 +1,5 @@
+runner: 4 vCPU, 15701 MB RAM
+kernel: 7.0.0-1018-aws
+docker: 28.0.4
+cgroup: cgroup2fs
+commit: eb1f0bb3b1d28545e1429f5912e819f7d4c4ac02
