@@ -1,0 +1,29 @@
+# Phase 0 measurement image: the app exactly as it is today (README quick start),
+# in a container. NOT the production image (that is deploy/Dockerfile, Phase 1).
+#
+# Only two departures from a laptop install, both needed for a fair measurement:
+#   - CPU-only torch (the README's Linux tip; CI does the same);
+#   - the embedding model is downloaded and the Chroma index is built at BUILD
+#     time, so cold start measures the app, not a 90 MB download.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HF_HOME=/opt/hf \
+    MOCK_LLM=true
+
+WORKDIR /app
+
+# CPU wheel of the torch version the project was developed with.
+RUN pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY . .
+# Downloads all-MiniLM-L6-v2 (current main = the pinned revision) and builds both collections.
+RUN python -m rag.index
+
+EXPOSE 8000
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]

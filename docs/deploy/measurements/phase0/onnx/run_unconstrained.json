@@ -1,0 +1,66 @@
+{
+  "label": "onnx",
+  "profile": "unconstrained",
+  "docker_args": [],
+  "cold_start_to_health_s": 3.5,
+  "memory_after_startup": {
+    "cgroup_current_mb": 204.9,
+    "cgroup_peak_mb": 208.0,
+    "cgroup_anon_mb": 195.1,
+    "cgroup_file_mb": 0.9,
+    "process_rss_mb": 266.6,
+    "process_peak_rss_mb": 266.6
+  },
+  "first_ask": {
+    "status": 200,
+    "latency_ms": 298.0,
+    "pipeline_status": "answered"
+  },
+  "memory_after_first_ask": {
+    "cgroup_current_mb": 333.9,
+    "cgroup_peak_mb": 362.0,
+    "cgroup_anon_mb": 322.7,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 426.3,
+    "process_peak_rss_mb": 450.4
+  },
+  "warm_ask": {
+    "requests": 10,
+    "ok": 10,
+    "p50_ms": 85.2,
+    "p95_ms": 93.8,
+    "max_ms": 93.8
+  },
+  "memory_after_11_asks": {
+    "cgroup_current_mb": 343.3,
+    "cgroup_peak_mb": 362.0,
+    "cgroup_anon_mb": 332.0,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 435.6,
+    "process_peak_rss_mb": 450.4
+  },
+  "websocket_chat": [
+    {
+      "latency_ms": 84.5,
+      "status": "answered"
+    },
+    {
+      "latency_ms": 86.3,
+      "status": "answered"
+    }
+  ],
+  "memory_after_websocket": {
+    "cgroup_current_mb": 343.6,
+    "cgroup_peak_mb": 362.0,
+    "cgroup_anon_mb": 332.2,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 435.9,
+    "process_peak_rss_mb": 450.4
+  },
+  "final_state": {
+    "running": true,
+    "oom_killed": false,
+    "exit_code": 0
+  },
+  "log_tail": "INFO:     172.17.0.1:45838 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45842 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45856 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45870 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45884 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45888 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45896 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45898 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45914 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45930 - \"POST /ask HTTP/1.1\" 200 OK\nINFO:     172.17.0.1:45940 - \"POST /ask HTTP/1.1\" 200 OK\n/app/memory.py:30: LangChainDeprecationWarning: The class `InMemoryChatMessageHistory` was deprecated in LangChain 1.6.4 and will be removed in 2.0.0 See the short-term memory documentation for recommended alternatives: https://docs.langchain.com/oss/python/langchain/short-term-memory\n  return _SESSIONS.setdefault(session_id, InMemoryChatMessageHistory())\nINFO:     172.17.0.1:45952 - \"WebSocket /ws/chat/measure-ws\" [accepted]\nINFO:     connection open\n"
+}

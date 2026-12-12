@@ -1,0 +1,4 @@
+6.9M	/usr/local/lib/python3.12/site-packages
+923M	/opt/venv
+87M	/opt/hf
+908K	/app/chroma_db

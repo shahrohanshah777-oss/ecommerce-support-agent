@@ -1,0 +1,18 @@
+{
+  "model_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+  "onnx_threads": "1",
+  "onnx_mem_arena": "false",
+  "queries": 65,
+  "load_seconds": {
+    "torch": 4.36,
+    "onnx": 1.77
+  },
+  "vectors": {
+    "max_abs_diff": 1.4156103134155273e-07,
+    "min_cosine_torch_vs_onnx": 0.9999998807907104
+  },
+  "retrieval_differences": [],
+  "generator_pairs_compared": 1690,
+  "generator_differences": [],
+  "identical": true
+}
