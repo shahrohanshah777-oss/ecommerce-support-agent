@@ -39,7 +39,7 @@ The same steps, with:
 
 ## 3. Give each service's deploy hook to GitHub
 
-For each service: Render → the service → **Settings → Deploy Hook**, then copy the URL. It contains a key, so treat it as a secret.
+For each service: Render → the service → **Settings** page → **Deploy** section → **Deploy Hook**, then copy the URL. It contains a key, so treat it as a secret.
 
 Then GitHub → the repository → **Settings → Environments**:
 
