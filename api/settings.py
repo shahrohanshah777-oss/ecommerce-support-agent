@@ -13,6 +13,7 @@ graded demos or tests imports it.
 from __future__ import annotations
 
 import os
+import re
 from typing import Literal
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
@@ -126,7 +127,9 @@ class Settings(BaseSettings):
             problems.append("ADMIN_TOKEN must be at least 32 characters")
         if (self.langfuse_secret_key is None) != (not self.langfuse_project_id):
             problems.append("set both LANGFUSE_SECRET_KEY and LANGFUSE_PROJECT_ID, or neither")
-        if not self.langfuse_otel_endpoint.startswith("https://"):
+        # https only; plain http just for a receiver on this machine (the CI attack test's sink)
+        local = re.match(r"http://(localhost|127\.0\.0\.1|host\.docker\.internal)(:\d+)?/", self.langfuse_otel_endpoint)
+        if not (self.langfuse_otel_endpoint.startswith("https://") or local):
             problems.append("LANGFUSE_OTEL_ENDPOINT must start with https://")
         if self.is_deployed and self.embedding_backend != "onnx":
             problems.append("staging/production images must use EMBEDDING_BACKEND=onnx (512 MB host)")
