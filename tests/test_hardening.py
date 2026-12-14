@@ -395,3 +395,17 @@ def test_debug_client_shows_the_forwarding_chain_outside_production(prod, api, m
 def test_debug_client_does_not_exist_in_production(prod, api, monkeypatch):
     monkeypatch.setattr(prod.SETTINGS, "app_env", "production")
     assert api.get("/debug/client").status_code == 404
+
+
+# --- email addresses in production logs (on top of the graded masking) --------------------
+def test_production_logs_mask_emails(api):
+    api.post("/ask", json={"query": "I am priya.sharma@example.com, phone 9876543210. Can I cancel order NYK-1001?",
+                           "session_id": "email-log"})
+    line = json.dumps(events("http_request")[-1])
+    assert "priya.sharma@example.com" not in line and "9876543210" not in line
+    assert "[EMAIL]" in line and "[PHONE]" in line and "NYK-1001" in line
+
+
+def test_email_masking_leaves_other_text_alone():
+    assert hard.mask_emails("write to a.b+c@mail.example.co.in or call") == "write to [EMAIL] or call"
+    assert hard.mask_emails("order NYK-1001 for Rs 1499 @ 5pm") == "order NYK-1001 for Rs 1499 @ 5pm"

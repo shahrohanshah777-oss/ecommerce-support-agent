@@ -282,7 +282,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 - **`OTEL_SDK_DISABLED=true` (graded `config.py`) stays on.** Only this module's own TracerProvider is built without it. CrewAI's and Chroma's own telemetry keep their separate off switches.
 - **Privacy.**
   - Spans carry the PII-masked query only. They never carry answers, retrieved text or order records, and session IDs are replaced by a per-process HMAC.
-  - **Finding: the graded `mask_pii` masks phone and card numbers but not email addresses.** Traces leave the service, so they additionally mask emails (`trace_text`). The graded masking, and the logs that use it, are unchanged; this is an open question for Rohan.
+  - **Finding: the graded `mask_pii` masks phone and card numbers but not email addresses.** Traces leave the service, so they additionally mask emails (`trace_text`). The graded masking itself is unchanged. **Rohan decided (2026-12-14): production logs mask emails too** (see below).
 - **Cost.**
   - Real calls record the provider's token usage, plus an **estimated** cost at Groq's paid rates: $0.33 per 1M input and $0.71 per 1M output tokens for `openai/gpt-oss-120b` (console.groq.com/docs/model/openai/gpt-oss-120b, checked 2026-12-14).
   - The actual cost is recorded as $0 (free tier). Mock calls are recorded at $0.
@@ -319,3 +319,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - Re-running the staging deploy to apply `TRACE_SAMPLE_MOCK=1` redeployed the *same* SHA. The smoke test passed against the **old** instance, still at a 0.25 sample rate; the new instance took over about 2 minutes later, at 1.0.
   - Fix: `/version` reports `started_at`, the process start time. Each workflow records the moment it calls the deploy hook (`DEPLOYED_AT`), and the smoke test accepts only an instance started after it.
   - Releases from before this change don't report `started_at`. For those, as when a rollback targets `v0.1.0`, only the SHA is checked.
+- **Email addresses are masked in production logs as well as traces** (Rohan's decision, 2026-12-14).
+  - Every log line goes through `observability._scrub`, which applies the graded `mask_pii`. The production app wraps it at startup (`hard.install_email_masking_in_logs`) to replace email addresses with `[EMAIL]`.
+  - Traces use the same `mask_emails`.
+  - The graded app on its own, the demos and the transcripts don't load the production app, so their logs and transcripts are byte-for-byte unchanged. CI's transcript check confirms it.
