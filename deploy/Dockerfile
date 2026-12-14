@@ -89,7 +89,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     ONNX_MEM_ARENA=false \
     LLM_MAX_RETRIES=2 \
     LLM_TIMEOUT_S=60 \
-    TRUSTED_PROXY_HOPS=1 \
+    TRUSTED_PROXY_HOPS=3 \
     REAL_MODE_AVAILABLE=false \
     NYKAA_REQUEST_LOG=/dev/stdout \
     GIT_SHA=${GIT_SHA} \
@@ -107,8 +107,12 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
 # exec: uvicorn becomes PID 1 and receives the host's SIGTERM directly.
 #   --proxy-headers / --forwarded-allow-ips='*': take the scheme (https) from the host's
 #     proxy. Uvicorn would also take the client IP from the FIRST X-Forwarded-For entry,
-#     which a client can forge, so the per-client limits don't use it: they use the
-#     entry the proxy appended (TRUSTED_PROXY_HOPS=1, api/hardening.py client_ip).
+#     which a client can forge, so the per-client limits don't use it. On Render the
+#     header arrives as "<anything the client sent>, <client>, <Cloudflare edge>,
+#     <Render proxy>" (measured on staging 2026-12-14; the last two change per request),
+#     so the client is the 3rd entry from the end: TRUSTED_PROXY_HOPS=3
+#     (api/hardening.py client_ip). A wrong value makes every request look like a new
+#     client; staging's smoke test checks it against Cloudflare's CF-Connecting-IP.
 #   --ws-max-size 16384: WebSocket messages over 16 KiB are refused by the server
 #     itself (default 16 MiB), before the app reads them.
 #   --no-access-log: every request is already logged once as masked JSON (observability.py).
