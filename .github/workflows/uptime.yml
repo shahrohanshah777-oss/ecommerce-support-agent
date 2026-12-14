@@ -1,0 +1,92 @@
+# Uptime check of production, every hour (Phase 4).
+#
+#   check   deploy/uptime_check.py: time to a passing /health (the cold start when the
+#           free service was asleep), /ready, the live release, one canary question.
+#   record  appends the result as one JSON line to uptime/<YYYY-MM>.jsonl on the
+#           `uptime-log` branch (kept off main, which only accepts PRs). The release
+#           history page (pages.yml) reads it to show uptime and cold starts.
+#   alert   on failure, opens a GitHub issue labelled `uptime`, or comments on the one
+#           already open; on the next success it comments and closes it.
+#
+# Why hourly, at minute 17:
+#   - Each check wakes production, which then stays up 15 minutes: about 16 min/h,
+#     roughly 200 of Render's 750 free instance hours a month (both services share them).
+#   - Each check is one traced request: with TRACE_SAMPLE_MOCK=0.25, about 6 traces a day.
+#   - GitHub delays scheduled runs at the start of the hour; :17 avoids the rush.
+#   - Standard runners are free for public repositories.
+# GitHub disables schedules after 60 days without repository activity (RUNBOOK.md).
+name: uptime
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write  # push to the uptime-log branch
+      issues: write    # open / update / close the alert issue
+    env:
+      # A repository variable, not the `production` environment's: that environment
+      # requires Rohan's approval for every job that uses it.
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          sparse-checkout: deploy
+          persist-credentials: true
+
+      - name: Check production
+        id: check
+        run: |
+          if [ -z "$PRODUCTION_URL" ]; then echo "::error::repository variable PRODUCTION_URL is not set"; exit 1; fi
+          set +e
+          python3 deploy/uptime_check.py --url "$PRODUCTION_URL" --out result.json
+          echo "ok=$([ $? -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"; cat result.json >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record the result on the uptime-log branch
+        run: |
+          month=$(date -u +%Y-%m)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Retry: another workflow could push in between (rare; concurrency covers this one).
+          for attempt in 1 2 3; do
+            rm -rf log && git fetch -q origin uptime-log && git worktree add -q log FETCH_HEAD
+            mkdir -p log/uptime && cat result.json >> "log/uptime/$month.jsonl"
+            git -C log add uptime && git -C log commit -q -m "uptime $(jq -r .at result.json): ok=$(jq -r .ok result.json)"
+            if git -C log push -q origin HEAD:uptime-log; then exit 0; fi
+            git worktree remove --force log; sleep 5
+          done
+          echo "::warning::could not record the result"; exit 0
+
+      - name: Alert (open or update the uptime issue)
+        if: steps.check.outputs.ok == 'false'
+        run: |
+          gh label create uptime --color B60205 --description "Production uptime check" 2>/dev/null || true
+          body=$(printf 'Uptime check failed at %s.\n\n```json\n%s\n```\nRun: %s/%s/actions/runs/%s\n\nRUNBOOK.md: "Production is down".' \
+            "$(jq -r .at result.json)" "$(cat result.json)" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          issue=$(gh issue list --label uptime --state open --json number -q '.[0].number')
+          if [ -n "$issue" ]; then gh issue comment "$issue" --body "$body"
+          else gh issue create --title "Production uptime check failing" --label uptime --body "$body"; fi
+          exit 1
+
+      - name: Close the uptime issue after recovery
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          issue=$(gh issue list --label uptime --state open --json number -q '.[0].number')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "Recovered at $(jq -r .at result.json): $(cat result.json)"
+            gh issue close "$issue"
+          fi
