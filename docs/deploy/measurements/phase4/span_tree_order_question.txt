@@ -1,0 +1,22 @@
+POST /ask [None] 253.7 ms
+  pii_masking [guardrail] 0.0 ms
+  injection_detection [guardrail] 0.0 ms
+  token_budget [guardrail] 0.0 ms
+  memory [chain] 0.0 ms
+  crewai [chain] 227.2 ms
+    agent: Retrieval Agent [agent] 90.2 ms
+      llm: mock-retrieval [generation] 1.0 ms
+      tool: rag_lookup [tool] 55.3 ms
+        retrieval [retriever] 55.3 ms
+          vector_search [retriever] 16.2 ms
+      llm: mock-retrieval [generation] 0.0 ms
+    agent: Lookup Agent [agent] 22.5 ms
+      llm: mock-lookup [generation] 1.0 ms
+      tool: check_order_status [tool] 0.0 ms
+      llm: mock-lookup [generation] 0.0 ms
+    agent: Response Composer [agent] 18.3 ms
+      llm: mock-composer [generation] 0.0 ms
+  autogen_review [agent] 10.0 ms
+    llm: mock-policy_reviewer [generation] 1.5 ms
+    llm: mock-final_editor [generation] 0.0 ms
+  groundedness_check [evaluator] 0.0 ms

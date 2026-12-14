@@ -1,0 +1,6 @@
+policy (first)       status=answered           units= 21 (1 trace + 20 observations) {'guardrail': 3, 'chain': 2, 'generation': 6, 'retriever': 2, 'tool': 1, 'agent': 4, 'evaluator': 1, 'span': 1} 250 ms
+policy (cache hit)   status=answered           units= 20 (1 trace + 19 observations) {'guardrail': 3, 'chain': 2, 'generation': 6, 'retriever': 1, 'tool': 1, 'agent': 4, 'evaluator': 1, 'span': 1} 125 ms
+order status         status=answered           units= 23 (1 trace + 22 observations) {'guardrail': 3, 'chain': 2, 'generation': 7, 'retriever': 2, 'tool': 2, 'agent': 4, 'evaluator': 1, 'span': 1} 203 ms
+follow-up (memory)   status=answered           units= 23 (1 trace + 22 observations) {'guardrail': 3, 'chain': 2, 'generation': 7, 'retriever': 2, 'tool': 2, 'agent': 4, 'evaluator': 1, 'span': 1} 203 ms
+out of scope / IDK   status=answered           units= 21 (1 trace + 20 observations) {'guardrail': 3, 'chain': 2, 'generation': 6, 'retriever': 2, 'tool': 1, 'agent': 4, 'evaluator': 1, 'span': 1} 156 ms
+injection            status=blocked_injection  units=  4 (1 trace + 3 observations) {'guardrail': 2, 'span': 1} 0 ms

@@ -62,6 +62,15 @@ from pydantic import Field, ValidationError  # noqa: E402
 from api import main as graded  # noqa: E402
 from observability import Timer, log_event, new_trace_id  # noqa: E402
 from pipeline import PipelineResult, handle  # noqa: E402
+from guardrails import mask_pii  # noqa: E402
+from api import tracing  # noqa: E402
+
+# Phase 4: Langfuse tracing, on only when its key and project ID are set (api/tracing.py).
+tracing.configure(
+    secret_key=SETTINGS.langfuse_secret_key.get_secret_value() if SETTINGS.langfuse_secret_key else None,
+    project_id=SETTINGS.langfuse_project_id, endpoint=SETTINGS.langfuse_otel_endpoint,
+    environment=SETTINGS.app_env, release=SETTINGS.git_sha[:12], sample_mock=SETTINGS.trace_sample_mock,
+    daily_limit=SETTINGS.trace_daily_limit)
 from rag import index as rag_index  # noqa: E402
 from rag.chunking import STRATEGIES  # noqa: E402
 from rag.index import embed, get_collection  # noqa: E402
@@ -115,14 +124,28 @@ class Answer:
     requested: Mode
     note: str | None
     real_tokens: int
+    traced: bool = False  # whether this answer has a Langfuse trace (same ID as trace_id)
 
     def log_fields(self) -> dict:
         return {"mode": self.mode, "mode_requested": self.requested, "mode_note": self.note,
-                "real_tokens": self.real_tokens}
+                "real_tokens": self.real_tokens, "traced": self.traced}
 
 
-def answer(query: str, session_id: str, requested: Mode | None, ip: str, trace_id: str) -> Answer:
+def answer(query: str, session_id: str, requested: Mode | None, ip: str, trace_id: str,
+           name: str = "POST /ask") -> Answer:
+    """One answer inside one Langfuse trace (when tracing is on and this request is sampled)."""
     requested = requested or DEFAULT_MODE
+    with tracing.request_trace(trace_id, name=name, query_masked=mask_pii(query).text, session_id=session_id,
+                               mode_requested=requested, model=config.LLM_MODEL) as trace:
+        started = time.monotonic()
+        a = _answer(query, session_id, requested, ip, trace_id)
+        trace.finish(result=a.result, mode=a.mode, mode_requested=a.requested, note=a.note,
+                     latency_ms=(time.monotonic() - started) * 1000)
+    a.traced = trace.traced
+    return a
+
+
+def _answer(query: str, session_id: str, requested: Mode, ip: str, trace_id: str) -> Answer:
     why_not_real = None
     if requested == "real":
         why_not_real = REAL.acquire(ip)
@@ -320,7 +343,8 @@ async def _chat(websocket: WebSocket, session_id: str, ip: str, tag: str) -> Non
                 continue
             try:
                 with Timer() as t:  # crew runs are blocking: keep the event loop free
-                    a = await run_in_threadpool(answer, msg.query, session_id, msg.mode, ip, trace_id)
+                    a = await run_in_threadpool(answer, msg.query, session_id, msg.mode, ip, trace_id,
+                                                "ws message")
             finally:
                 BUSY.release()
             turns += 1
@@ -410,6 +434,7 @@ def version() -> dict:
         "embedding_backend": config.EMBEDDING_BACKEND,
         "nli_advisory": config.NLI_ADVISORY,
         "python": platform.python_version(),
+        "tracing": tracing.status(),
     }
 
 
