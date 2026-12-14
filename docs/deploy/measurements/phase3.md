@@ -100,3 +100,8 @@ So `TRUSTED_PROXY_HOPS` must be **3**. With 1 or 2, the limits keyed on a proxy 
 Two more changes follow from this:
 - **CI uses the same chain.** The attack test and the measurement harness now send this three-entry chain, with proxy entries that change on every request.
 - **Staging guards it.** The staging smoke test checks that the address the limits use equals `CF-Connecting-IP`. Against the old image it correctly fails: the limits use position −1 while the client is at −3.
+
+**After the fix** (deploy run 49223172923, merge commit eb94cef, 2026-12-14):
+- **Switch:** staging served the new SHA 123 s after the deploy-hook call.
+- **Smoke tests:** 12/12 passed. The new check found the limits keyed on position −3, which is where `CF-Connecting-IP` is.
+- **Live, from one workstation:** 12 `/ask` requests in a minute got `200` ×10 and then `429 429`. Two more requests, each with a forged `X-Forwarded-For`, also got `429`.
