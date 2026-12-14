@@ -14,6 +14,8 @@
      - guardrail:         Q14, prompt injection -> status blocked_injection
 5. Security headers are present (CSP, nosniff, HSTS).
 6. Optionally, whether real-LLM mode is available (--real-mode-available).
+7. Where /debug/client exists (not in production) and Cloudflare is in front: the per-client
+   rate limits key on the client's own address (CF-Connecting-IP), not on a proxy's.
 
 Standard library only. Exit 0 if everything passes, 1 otherwise, with a line per check.
 Writes a JSON report with --out.
@@ -114,6 +116,20 @@ def main() -> int:
             want = args.real_mode_available == "true"
             check(f"real mode available = {want}", version.get("real_mode_available") is want,
                   f"real_mode_available={version.get('real_mode_available')!r}")
+
+        # Per-client limits must key on the client, not on a proxy (TRUSTED_PROXY_HOPS). Staging
+        # exposes /debug/client (404 in production); Cloudflare's CF-Connecting-IP is the
+        # reference. Only match/mismatch is printed, never an address.
+        status, dbg, _ = request(f"{base}/debug/client")
+        if status == 200 and (dbg.get("headers") or {}).get("cf-connecting-ip"):
+            entries = dbg.get("x_forwarded_for_entries") or []
+            used = dbg.get("client_ip_used_for_limits")
+            pos = [i - len(entries) for i, e in enumerate(entries) if e == used]
+            want = dbg["headers"]["cf-connecting-ip"]
+            want_pos = [i - len(entries) for i, e in enumerate(entries) if e == want]
+            check("rate limits key on the client's address", used == want,
+                  f"limits use X-Forwarded-For position {pos or '?'}, client is at {want_pos or '?'} "
+                  f"(TRUSTED_PROXY_HOPS={dbg.get('trusted_proxy_hops')})")
 
         for i, c in enumerate(CANARIES):
             t = time.perf_counter()
