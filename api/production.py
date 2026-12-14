@@ -44,6 +44,7 @@ from typing import Literal
 from api.settings import load_settings
 
 SETTINGS = load_settings()  # before anything heavy is imported: fail fast
+STARTED_AT = time.time()  # /version: lets a smoke test tell a new instance from the old one
 
 from api import hardening as hard  # noqa: E402
 
@@ -435,6 +436,7 @@ def version() -> dict:
         "nli_advisory": config.NLI_ADVISORY,
         "python": platform.python_version(),
         "tracing": tracing.status(),
+        "started_at": int(STARTED_AT),
     }
 
 

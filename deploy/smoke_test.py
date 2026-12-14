@@ -56,16 +56,26 @@ def request(url: str, body: dict | None = None, timeout: float = 120) -> tuple[i
         return e.code, payload, {k.lower(): v for k, v in e.headers.items()}
 
 
-def wait_for_version(base: str, sha: str, wait_s: float) -> tuple[dict | None, float]:
+def newer(version: dict, started_after: int) -> bool:
+    """Releases before v0.2.0 don't report started_at (a rollback can target one): then
+    only the SHA can be checked."""
+    return version.get("started_at") is None or version["started_at"] >= started_after
+
+
+def wait_for_version(base: str, sha: str, wait_s: float, started_after: int = 0) -> tuple[dict | None, float]:
+    """Wait until /version reports `sha`, from a process started after `started_after`
+    (epoch seconds; the deploy call). Without the second condition, redeploying the same
+    SHA (e.g. to apply new environment variables) would test the old instance."""
     t0 = time.monotonic()
     last = None
     while time.monotonic() - t0 < wait_s:
         try:
             status, body, _ = request(f"{base}/version", timeout=90)
             last = body
-            if status == 200 and body.get("git_sha") == sha:
+            if status == 200 and body.get("git_sha") == sha and newer(body, started_after):
                 return body, time.monotonic() - t0
-            print(f"  waiting: /version {status}, git_sha={body.get('git_sha')!r}", flush=True)
+            print(f"  waiting: /version {status}, git_sha={body.get('git_sha')!r}, "
+                  f"started_at={body.get('started_at')}", flush=True)
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
             print(f"  waiting: {type(exc).__name__}", flush=True)
         time.sleep(20)
@@ -97,6 +107,8 @@ def main() -> int:
     ap.add_argument("--url", required=True)
     ap.add_argument("--sha", required=True, help="git SHA the deployed service must report")
     ap.add_argument("--wait-s", type=float, default=900)
+    ap.add_argument("--started-after", type=int, default=0,
+                    help="epoch seconds of the deploy call: only a process started after it counts")
     ap.add_argument("--real-mode-available", choices=("true", "false"),
                     help="also check /version's real_mode_available (production: true, staging: false)")
     ap.add_argument("--tracing", choices=("check", "warn", "off"), default="off",
@@ -112,8 +124,9 @@ def main() -> int:
         print(f"{'PASS' if ok else 'FAIL'}  {name}{': ' + detail if detail else ''}", flush=True)
 
     print(f"Waiting up to {args.wait_s:.0f} s for {base} to report {args.sha[:7]} ...", flush=True)
-    version, waited = wait_for_version(base, args.sha, args.wait_s)
-    check("/version reports the deployed SHA", bool(version) and version.get("git_sha") == args.sha,
+    version, waited = wait_for_version(base, args.sha, args.wait_s, args.started_after)
+    check("/version reports the deployed SHA from a new instance", bool(version) and version.get("git_sha") == args.sha
+          and newer(version, args.started_after),
           f"after {waited:.0f} s, git_sha={version.get('git_sha') if version else None}")
 
     if checks[-1]["ok"]:

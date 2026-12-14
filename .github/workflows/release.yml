@@ -229,11 +229,12 @@ jobs:
       - name: Deploy the candidate digest to production
         run: |
           [ -n "$SERVICE_URL" ] || { echo "::error::Environment 'production' needs variable SERVICE_URL"; exit 1; }
+          echo "DEPLOYED_AT=$(date -u +%s)" >> "$GITHUB_ENV"  # smoke tests accept only a newer instance
           python3 deploy/render_deploy.py "$IMAGE@$DIGEST"
 
       - name: Smoke tests against production
         id: smoke
-        run: python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$SHA" --wait-s 1200 --real-mode-available true --tracing warn --out out/smoke_production.json
+        run: python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$SHA" --wait-s 1200 --started-after "$DEPLOYED_AT" --real-mode-available true --tracing warn --out out/smoke_production.json
 
       - name: Roll back automatically and open an issue
         if: failure() && steps.smoke.outcome == 'failure'
@@ -244,8 +245,10 @@ jobs:
         run: |
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           if [ -n "$PREV_REF" ]; then
+            rolled_back_at=$(date -u +%s)
             python3 deploy/render_deploy.py "$PREV_REF"
-            if python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$PREV_SHA" --wait-s 1200 --out out/smoke_rollback.json; then
+            if python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$PREV_SHA" --wait-s 1200 \
+                 --started-after "$rolled_back_at" --out out/smoke_rollback.json; then
               outcome="Rolled back to $PREV_TAG (\`$PREV_REF\`); its smoke tests pass."
             else
               outcome="**Rollback to $PREV_TAG also failed its smoke tests: production needs attention now.**"

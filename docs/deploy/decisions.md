@@ -296,7 +296,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 - **Langfuse being down never affects answers.**
   - Export runs on a background thread with a 10 s timeout, and failed batches are only counted (`/version` → `tracing`).
   - Staging's smoke test fails a deploy when traces don't arrive, because that means broken credentials. Production's smoke test only warns, so a Langfuse outage can't trigger a rollback.
-  - Staging starts on `warn` until its keys are set, then moves to `check`.
+  - Staging started on `warn` until its keys were set; it has been on `check` since its keys were verified (2026-12-14).
 - **Uptime: an hourly GitHub Action (at minute 17) checks production.**
   - It checks `/health` (timed: when the service was asleep, this is the cold start), `/ready`, `/version` and one canary question.
   - Each result is appended to the orphan `uptime-log` branch; `main` only accepts PRs.
@@ -308,3 +308,14 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - It is rebuilt after every release run (`workflow_run`), daily, and on demand.
   - The `eval-history` branch holds no workflow files, so a push there can't trigger it.
   - Pinned actions: `configure-pages` v6.0.0, `upload-pages-artifact` v5.0.0, `deploy-pages` v5.0.1, from each repo's releases page, 2026-12-14.
+- **Render environment changes: always "Save only", then deploy through CI.**
+  - Each CI deploy passes the image digest to Render's deploy hook as `imgURL`. Render's docs call this a one-off override: "for future deploys, your service continues to use the tag or digest in its settings". Each service's own setting still names the first image (`:ba3c917…`).
+  - Render's docs don't say which image a "Save and deploy" uses for an image-backed service. It might be that first image, which would silently roll the service back.
+  - So environment variables are saved with **Save only**, and the next CI deploy (a merge, a release, or re-running the deploy job) applies them to the right digest. RUNBOOK.md will repeat this.
+- **The one-real-eval-per-24-hours rule blocked `v0.2.0`** (release run 49248692561, 2026-12-14). The quota check stopped it before any eval, because `v0.1.0`'s eval had run at 06:22 UTC the same day.
+  - No eval tokens were spent; the only Groq use was the 16-token probe. No ledger record was made, and production was unchanged.
+  - It shows the gate fails closed. Rohan re-runs the release after the 24 hours have passed.
+- **Smoke tests wait for a newly started instance, not only the right SHA.**
+  - Re-running the staging deploy to apply `TRACE_SAMPLE_MOCK=1` redeployed the *same* SHA. The smoke test passed against the **old** instance, still at a 0.25 sample rate; the new instance took over about 2 minutes later, at 1.0.
+  - Fix: `/version` reports `started_at`, the process start time. Each workflow records the moment it calls the deploy hook (`DEPLOYED_AT`), and the smoke test accepts only an instance started after it.
+  - Releases from before this change don't report `started_at`. For those, as when a rollback targets `v0.1.0`, only the SHA is checked.
