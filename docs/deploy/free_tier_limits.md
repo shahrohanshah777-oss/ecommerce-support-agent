@@ -47,7 +47,7 @@ Sources: render.com/docs/free, render.com/pricing, render.com/docs/faq, render.c
 | Disable | `LANGFUSE_TRACING_ENABLED=false` |
 | Masking | `mask_otel_spans` (preferred) or legacy `mask` hook |
 | Failure mode | "SDK errors are caught and logged" (setup page) |
-| Keys / host | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` (EU `https://cloud.langfuse.com`, US `https://us.cloud.langfuse.com`) |
+| Keys / host | SDK: `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` (EU `https://cloud.langfuse.com`, US `https://us.cloud.langfuse.com`). This app uses the OTLP endpoint instead (Phase 4): `LANGFUSE_SECRET_KEY` as a Bearer token plus `LANGFUSE_PROJECT_ID` |
 | Cost | Ingested `cost_details` take priority over cost inferred from model price definitions |
 
 Sources: langfuse.com/pricing, langfuse.com/docs/administration/billable-units, langfuse.com/docs/observability/sdk/python/{overview, instrumentation, setup, advanced-usage}, langfuse.com/docs/observability/features/{sampling, masking, token-and-cost-tracking}, langfuse.com/faq/all/enable-disable-tracing.

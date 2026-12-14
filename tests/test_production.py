@@ -19,7 +19,7 @@ SECRET = "s3cr3t-value-that-must-never-be-echoed"
 @pytest.fixture
 def clean_env(monkeypatch):
     for var in ("APP_ENV", "MOCK_LLM", "EMBEDDING_BACKEND", "NLI_ADVISORY", "ADMIN_TOKEN",
-                "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", config.LLM_API_KEY_ENV):
+                "LANGFUSE_SECRET_KEY", "LANGFUSE_PROJECT_ID", config.LLM_API_KEY_ENV):
         monkeypatch.delenv(var, raising=False)
     return monkeypatch
 
@@ -51,7 +51,7 @@ def test_real_mode_needs_the_api_key(clean_env):
 
 def test_errors_never_echo_secret_values(clean_env):
     clean_env.setenv("ADMIN_TOKEN", "short-" + SECRET[:10])
-    clean_env.setenv("LANGFUSE_PUBLIC_KEY", SECRET)  # secret key missing: also an error
+    clean_env.setenv("LANGFUSE_SECRET_KEY", SECRET)  # project ID missing: also an error
     with pytest.raises(ConfigError) as exc:
         load_settings()
     message = str(exc.value)

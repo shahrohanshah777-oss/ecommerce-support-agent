@@ -1,0 +1,73 @@
+# Release history page on GitHub Pages (Phase 4): the public record that releases are gated.
+#
+#   build   deploy/pages/build_site.py turns the `eval-history` ledger (every release
+#           attempt: real-LLM eval scores, verdict, digest, override reason) and the
+#           `uptime-log` branch (hourly production checks) into one static page.
+#   deploy  publishes it with GitHub's official Pages actions.
+#
+# When: after every run of the release workflow (passed or blocked), once a day for
+# the uptime figures, and on demand. A push to eval-history can't trigger this: that
+# branch holds no workflow files, so `workflow_run` on the release workflow is used.
+name: pages
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          sparse-checkout: deploy/pages
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: eval-history
+          path: ledger
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: uptime-log
+          path: uptime-log
+          persist-credentials: false
+
+      - name: Build the page
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          python3 deploy/pages/build_site.py --ledger ledger/deploy/eval_gate/history \
+            --uptime uptime-log/uptime --app-url "$PRODUCTION_URL" --repo "$GITHUB_REPOSITORY" --out site
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write     # publish the site
+      id-token: write  # the Pages deployment proves its origin with an OIDC token
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
