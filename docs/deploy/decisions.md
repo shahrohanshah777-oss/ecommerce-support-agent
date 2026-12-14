@@ -256,3 +256,9 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - **If they pass:** it publishes the GitHub Release (digest, commit, staging run, eval table against the reference, override reason if any) and marks the ledger record as released.
 - **Deploy-hook calls share one script (`deploy/render_deploy.py`),** so the URL, which contains the service key, is handled in one audited place and never printed.
 - **`release.yml` and the rollback workflow (Phase 5) share the concurrency group `production`,** so two production changes never overlap.
+- **`TRUSTED_PROXY_HOPS=3` on Render (measured, not documented).**
+  - On Render, `X-Forwarded-For` arrives as: whatever the client sent, then the client, then a Cloudflare edge, then Render's proxy. The last two change per request.
+  - So the client is the 3rd entry from the end. It equals Cloudflare's `CF-Connecting-IP`, and forged entries land before it.
+  - Phase 1's `1` and a manual `2` keyed the limits on a changing proxy, which made every per-client limit ineffective. Global limits (concurrency, real-mode budget) still held.
+  - **Why the hop count instead of `CF-Connecting-IP`:** the existing, tested code already handles it, and Render documents neither header.
+  - **Safeguard against Render changing its chain:** staging exposes `/debug/client` (404 in production), and every staging deploy's smoke test checks that the limits use the `CF-Connecting-IP` address. A change in Render's proxies then fails the deploy instead of silently disabling the limits.

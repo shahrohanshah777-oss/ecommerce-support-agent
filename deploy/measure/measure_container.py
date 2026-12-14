@@ -60,19 +60,31 @@ def memory(container: str) -> dict:
 
 
 _requests_sent = 0
+_hops_sent = 0
+
+
+def render_chain(client: str) -> str:
+    """X-Forwarded-For as Render's proxies deliver it (measured on staging, 2026-12-14):
+    the client's address, then a Cloudflare edge, then Render's proxy; the last two
+    differ from request to request. Hence TRUSTED_PROXY_HOPS=3 in deploy/Dockerfile.
+    Anything the client itself sends comes before these three entries."""
+    global _hops_sent
+    _hops_sent += 1
+    return f"{client}, 104.16.{_hops_sent % 250}.{_hops_sent % 7 + 1}, 10.{_hops_sent % 200}.0.{_hops_sent % 5 + 1}"
 
 
 def http(method: str, path: str, body: dict | None = None, timeout: float = 600,
          client: str | None = None) -> tuple[int, dict, float]:
-    """Acts as the host's proxy: each request comes from its own client address
-    (X-Forwarded-For, TEST-NET-2 range), so the per-client rate limits of the
-    production image (Phase 2) don't throttle a measurement run."""
+    """Acts as the host's proxies: each request comes from its own client address
+    (TEST-NET-2 range) inside Render's X-Forwarded-For chain (render_chain), so the
+    per-client rate limits of the production image (Phase 2) don't throttle a
+    measurement run."""
     global _requests_sent
     _requests_sent += 1
     client = client or f"198.51.100.{_requests_sent % 250 + 1}"
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=data, method=method,
-                                 headers={"Content-Type": "application/json", "X-Forwarded-For": client})
+                                 headers={"Content-Type": "application/json", "X-Forwarded-For": render_chain(client)})
     t0 = time.perf_counter()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
