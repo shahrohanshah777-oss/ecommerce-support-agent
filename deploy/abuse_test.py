@@ -59,11 +59,46 @@ def ws_connect(client: str, origin: str | None = None, path: str = "/ws/chat/abu
                    additional_headers={"X-Forwarded-For": render_chain(client)}, max_size=2**20)
 
 
+class OtlpSink:
+    """Stands in for Langfuse: an OTLP/HTTP receiver on the runner that keeps every
+    exported batch, so the run measures memory with tracing on (every request traced)
+    and can check what leaves the container."""
+
+    def __init__(self, port: int = 4318):
+        import http.server
+
+        self.batches: list[bytes] = []
+        sink = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                sink.batches.append(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                self.send_response(200)  # an empty body is an empty ExportTraceServiceResponse
+                self.send_header("Content-Type", "application/x-protobuf")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("0.0.0.0", port), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+TRACING_ENV = ["--add-host=host.docker.internal:host-gateway",
+               "-e", "LANGFUSE_SECRET_KEY=sink-test-key", "-e", "LANGFUSE_PROJECT_ID=abuse-test",
+               "-e", "LANGFUSE_OTEL_ENDPOINT=http://host.docker.internal:4318/v1/traces",
+               "-e", "TRACE_SAMPLE_MOCK=1", "-e", "TRACE_DAILY_LIMIT=100000"]
+RAW_PHONE = "9876543210"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
     ap.add_argument("--out", required=True)
     ap.add_argument("--sustained", type=int, default=300, help="requests in the sustained-traffic phase")
+    ap.add_argument("--tracing", action="store_true",
+                    help="trace every request to a local OTLP receiver (worst case for memory)")
     args = ap.parse_args()
     admin = os.environ["ADMIN_TOKEN"]
 
@@ -72,9 +107,11 @@ def main() -> None:
                             "print(json.dumps([c.query for c in TESTSET + TESTSET_V2]))").splitlines()[-1])
     name = "abuse-test"
     sh("docker", "rm", "-f", name, check=False)
+    sink = OtlpSink() if args.tracing else None
     sh("docker", "run", "-d", "--name", name, "-p", f"{PORT}:8000", *PROFILES["render-free"],
+       *(TRACING_ENV if sink else []),
        "-e", "ADMIN_TOKEN", args.image)  # passed by name: the value is not on the command line
-    result: dict = {"image": args.image, "profile": "render-free"}
+    result: dict = {"image": args.image, "profile": "render-free", "tracing": bool(sink)}
     try:
         t0 = time.monotonic()
         while time.monotonic() - t0 < 900:
@@ -185,6 +222,18 @@ def main() -> None:
                 samples.append({"requests": i + 1, "seconds": round(time.monotonic() - t_start), **memory(name)})
                 print(f"  sustained {i + 1}: {samples[-1]}", flush=True)
         result["sustained"] = {"requests": args.sustained, "status_counts": statuses, "samples": samples}
+        if sink:
+            # A raw phone number in a query must leave the container masked, if at all.
+            ask(f"My number is {RAW_PHONE}, where is order NYK-1001?", "198.19.0.1", session="pii-check")
+            time.sleep(12)  # the exporter sends a batch every ~5 s
+            tracing_state = get_json("GET", "/version")[1].get("tracing", {})
+            payload = b"".join(sink.batches)
+            result["tracing"] = {"batches": len(sink.batches), "bytes": len(payload), "service": tracing_state}
+            check("tracing: spans reach the receiver, no failed export", len(sink.batches) > 0
+                  and tracing_state.get("failed_batches") == 0, batches=len(sink.batches),
+                  failed=tracing_state.get("failed_batches"), traced=tracing_state.get("traced_today"))
+            check("tracing: exported spans hold no admin token and no raw phone number",
+                  admin.encode() not in payload and RAW_PHONE.encode() not in payload and b"[PHONE]" in payload)
         final = state(name)
         result["final_state"] = final
         check("load: every sustained request answered, no OOM", statuses == {200: args.sustained}

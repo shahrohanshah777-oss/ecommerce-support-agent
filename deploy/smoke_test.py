@@ -16,6 +16,7 @@
 6. Optionally, whether real-LLM mode is available (--real-mode-available).
 7. Where /debug/client exists (not in production) and Cloudflare is in front: the per-client
    rate limits key on the client's own address (CF-Connecting-IP), not on a proxy's.
+8. With --tracing: that the service's Langfuse exporter delivered the canaries' traces.
 
 Standard library only. Exit 0 if everything passes, 1 otherwise, with a line per check.
 Writes a JSON report with --out.
@@ -71,6 +72,26 @@ def wait_for_version(base: str, sha: str, wait_s: float) -> tuple[dict | None, f
     return last, time.monotonic() - t0
 
 
+def tracing_check(base: str, mode: str, check) -> None:
+    """The service exports spans in the background (batches every ~5 s): wait for the
+    canaries' traces to go out, then require no failed export. Counts only, no secrets."""
+    deadline, t = time.monotonic() + 45, {}
+    while time.monotonic() < deadline:
+        _, version, _ = request(f"{base}/version")
+        t = version.get("tracing") or {}
+        if not t.get("enabled") or t.get("failed_batches") or t.get("exported_batches") or not t.get("traced_today"):
+            break
+        time.sleep(5)
+    ok = bool(t.get("enabled")) and not t.get("failed_batches") and (
+        bool(t.get("exported_batches")) or not t.get("traced_today"))
+    detail = (f"enabled={t.get('enabled')}, traced_today={t.get('traced_today')}, "
+              f"exported_batches={t.get('exported_batches')}, failed_batches={t.get('failed_batches')}")
+    if mode == "check" or ok:
+        check("traces reach Langfuse", ok, detail)
+    else:
+        print(f"WARN  traces reach Langfuse: {detail} (not blocking: the app serves without tracing)", flush=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", required=True)
@@ -78,6 +99,9 @@ def main() -> int:
     ap.add_argument("--wait-s", type=float, default=900)
     ap.add_argument("--real-mode-available", choices=("true", "false"),
                     help="also check /version's real_mode_available (production: true, staging: false)")
+    ap.add_argument("--tracing", choices=("check", "warn", "off"), default="off",
+                    help="Langfuse export: 'check' fails if tracing is off or failing (staging), "
+                         "'warn' only reports (production must keep serving when Langfuse is down)")
     ap.add_argument("--out")
     args = ap.parse_args()
     base = args.url.rstrip("/")
@@ -147,6 +171,9 @@ def main() -> int:
                 problems.append(f"sources {body.get('sources')}")
             problems += [f"answer lacks {s!r}" for s in c["contains"] if s not in answer]
             check(f"canary {c['name']}", not problems, f"{ms:.0f} ms" + (", " + "; ".join(problems) if problems else ""))
+
+        if args.tracing != "off":
+            tracing_check(base, args.tracing, check)
 
     passed = all(c["ok"] for c in checks)
     report = {"url": base, "sha": args.sha, "passed": passed, "waited_for_version_s": round(waited, 1),

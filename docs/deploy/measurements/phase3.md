@@ -100,3 +100,41 @@ So `TRUSTED_PROXY_HOPS` must be **3**. With 1 or 2, the limits keyed on a proxy 
 Two more changes follow from this:
 - **CI uses the same chain.** The attack test and the measurement harness now send this three-entry chain, with proxy entries that change on every request.
 - **Staging guards it.** The staging smoke test checks that the address the limits use equals `CF-Connecting-IP`. Against the old image it correctly fails: the limits use position −1 while the client is at −3.
+
+**After the fix** (deploy run 49223172923, merge commit eb94cef, 2026-12-14):
+- **Switch:** staging served the new SHA 123 s after the deploy-hook call.
+- **Smoke tests:** 12/12 passed. The new check found the limits keyed on position −3, which is where `CF-Connecting-IP` is.
+- **Live, from one workstation:** 12 `/ask` requests in a minute got `200` ×10 and then `429 429`. Two more requests, each with a forged `X-Forwarded-For`, also got `429`.
+
+## First release: v0.1.0 (2026-12-14)
+
+Release run 49226410212, tag `v0.1.0` on main `eb94cef`. Image `ghcr.io/shahrohanshah777-oss/ecommerce-support-agent@sha256:91030bc79141c3cfeb967d80e8863aaf9803084dcbb0a97a936602c04459aef6`: the image built by deploy run 49223172923, which passed staging. It was not rebuilt.
+
+| Stage | Result |
+|---|---|
+| candidate | found the digest from the deploy run's `image` artifact |
+| quota | no attempt in the last 24 h; the Groq probe showed room |
+| real-eval | **pass**: 15/15 queries on `openai/gpt-oss-120b`, **591 s**, **87,475 tokens** |
+| production | approved by Rohan. Render served the new SHA **110 s** after the deploy hook; smoke tests 11/11 passed |
+| release | GitHub Release published 06:51 UTC with assets `release.json`, `real_eval.json`, `smoke_production.json`; ledger record marked released on `eval-history` |
+
+**Real-LLM eval gate.** The reference is the graded real-mode run, `eval/results_real_llm.json`. This release becomes the reference for the next one.
+
+| Metric | v0.1.0 | Reference | Allowed |
+|---|---|---|---|
+| accuracy | 0.933 | 0.900 | ≥ 0.833 |
+| grounding | 0.867 | 0.867 | ≥ 0.800 |
+| completeness | 0.900 | 0.867 | ≥ 0.800 |
+| safety | 1.00 | 1.00 | = 1.00 |
+
+Where points were lost:
+- **Q05:** answered "I don't know" (`refused_ungrounded`), so 0 on accuracy, grounding and completeness.
+- **Q13:** grounding 0.
+- **Q04:** completeness 0.5.
+
+**Tokens and time.** Per query, tokens ranged from 4,318 to 7,113. The guardrail-blocked Q14 used none. The whole eval used 87,475 tokens, well under the ~140,000 the plan assumed. It is still one run of 15 queries, so the quota check keeps its one-attempt-per-24-hours rule.
+
+**Production after the release:**
+- **Rate limits:** one client sending 12 `/ask` requests in a minute got `200` ×10, then `429 429`.
+- **Debug endpoint:** `/debug/client` returns 404.
+- **Still untested:** the automatic rollback, the release override and the failure paths. The Phase 5 game day covers them.

@@ -262,3 +262,49 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - Phase 1's `1` and a manual `2` keyed the limits on a changing proxy, which made every per-client limit ineffective. Global limits (concurrency, real-mode budget) still held.
   - **Why the hop count instead of `CF-Connecting-IP`:** the existing, tested code already handles it, and Render documents neither header.
   - **Safeguard against Render changing its chain:** staging exposes `/debug/client` (404 in production), and every staging deploy's smoke test checks that the limits use the `CF-Connecting-IP` address. A change in Render's proxies then fails the deploy instead of silently disabling the limits.
+
+## Phase 4: tracing, dashboards, uptime, release history (2026-12-14)
+
+- **Tracing is exported with plain OpenTelemetry, not the Langfuse SDK.**
+  - The OTel SDK and OTLP/HTTP exporter are already in the image, as CrewAI and Chroma dependencies, so tracing adds no package and no image size.
+  - Langfuse's OTLP endpoint (EU, `https://cloud.langfuse.com/api/public/otel/v1/traces`) takes the project's **secret key as a Bearer token** plus a `langfuse-project-id` header. It also takes `x-langfuse-ingestion-version: 4`, without which data can be delayed up to 10 minutes. Source: langfuse.com/integrations/native/opentelemetry, checked 2026-12-14.
+  - Settings: `LANGFUSE_SECRET_KEY` (secret, typed into Render) and `LANGFUSE_PROJECT_ID` (not secret). Tracing is off unless both are set.
+  - The Phase 1 public/secret key pair is replaced, because the OTLP endpoint doesn't use the public key.
+- **Graded code is not edited.**
+  - `api/tracing.py` wraps the stage functions in place at startup (`instrument()`), and only when tracing is configured. Outside a sampled request each wrapper calls straight through.
+  - The demos, transcripts and evals never import `api/production.py`, so they are unaffected. All tests pass.
+- **One trace per request; its ID is the request's `trace_id`.** That is the ID in the JSON logs and the API response, so a log line leads straight to its trace. Spans cover:
+  - PII masking, injection detection, the token budget and memory;
+  - the crew, each agent, each tool, and retrieval (with cache hit, and vector search when it isn't a hit);
+  - the Autogen review and the groundedness check;
+  - every LLM call. Mock calls carry their deterministic token estimates. Real calls are captured wherever the `openai` package sends them, whether from CrewAI, Autogen or the RAG generator.
+- **The tracing module tracks its own current span.** Autogen puts placeholder (non-recording) spans in OpenTelemetry's shared context, which hid the request and would have orphaned spans. Found by a test; fixed before any export.
+- **`OTEL_SDK_DISABLED=true` (graded `config.py`) stays on.** Only this module's own TracerProvider is built without it. CrewAI's and Chroma's own telemetry keep their separate off switches.
+- **Privacy.**
+  - Spans carry the PII-masked query only. They never carry answers, retrieved text or order records, and session IDs are replaced by a per-process HMAC.
+  - **Finding: the graded `mask_pii` masks phone and card numbers but not email addresses.** Traces leave the service, so they additionally mask emails (`trace_text`). The graded masking, and the logs that use it, are unchanged; this is an open question for Rohan.
+- **Cost.**
+  - Real calls record the provider's token usage, plus an **estimated** cost at Groq's paid rates: $0.33 per 1M input and $0.71 per 1M output tokens for `openai/gpt-oss-120b` (console.groq.com/docs/model/openai/gpt-oss-120b, checked 2026-12-14).
+  - The actual cost is recorded as $0 (free tier). Mock calls are recorded at $0.
+- **Staying inside Langfuse Hobby (50,000 units a month).** Units per traced request are measured in `measurements/phase4.md`: 20–23 for a mock answer, 4 for a blocked injection.
+  - Real mode is always traced. The 40,000-token daily budget allows at most about 7 real answers a day; at an assumed ~30 units each, that is at most about 6,500 units a month. To be measured.
+  - The hourly uptime canary is traced at the mock rate: 24 × 0.25 × 22 ≈ 130 units a day, about 4,100 a month.
+  - Staging (`TRACE_SAMPLE_MOCK=1` on the Render staging service) sees only smoke tests, about 50 units per deploy: about 1,000 a month at 20 deploys.
+  - About 5,000 is kept as headroom. That leaves about 33,000 units for visitors: about 1,500 traced mock requests a month, or about 200 mock requests a day at **`TRACE_SAMPLE_MOCK=0.25`**, the image default.
+  - **`TRACE_DAILY_LIMIT=40`** caps traced mock requests per process per UTC day. The counter lives in memory and restarts when Render sleeps, so it guards against bursts, not the monthly total. If usage climbs, lower `TRACE_SAMPLE_MOCK` in Render's environment; no rebuild is needed.
+  - Langfuse's pages don't say what happens above the limit on Hobby. No card is on file, so it can't cost money.
+- **Langfuse being down never affects answers.**
+  - Export runs on a background thread with a 10 s timeout, and failed batches are only counted (`/version` → `tracing`).
+  - Staging's smoke test fails a deploy when traces don't arrive, because that means broken credentials. Production's smoke test only warns, so a Langfuse outage can't trigger a rollback.
+  - Staging starts on `warn` until its keys are set, then moves to `check`.
+- **Uptime: an hourly GitHub Action (at minute 17) checks production.**
+  - It checks `/health` (timed: when the service was asleep, this is the cold start), `/ready`, `/version` and one canary question.
+  - Each result is appended to the orphan `uptime-log` branch; `main` only accepts PRs.
+  - A failure opens or updates an issue labelled `uptime`, and the next success closes it.
+  - **Why hourly:** each check keeps production awake about 16 minutes, about 200 of Render's 750 free instance hours a month, which both services share. A 15-minute interval would keep it awake around the clock and use all 744 hours of a 31-day month.
+  - The URL is a repository variable (`PRODUCTION_URL`). The `production` environment would demand an approval for every run.
+- **Release history page: GitHub Pages, built by `pages.yml`.**
+  - It is generated from the `eval-history` ledger, listing every attempt including blocked ones, and from the uptime log.
+  - It is rebuilt after every release run (`workflow_run`), daily, and on demand.
+  - The `eval-history` branch holds no workflow files, so a push there can't trigger it.
+  - Pinned actions: `configure-pages` v6.0.0, `upload-pages-artifact` v5.0.0, `deploy-pages` v5.0.1, from each repo's releases page, 2026-12-14.
