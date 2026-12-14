@@ -72,3 +72,31 @@ Run locally before pushing (`tests/test_ci_gates.py` keeps them as tests):
 - **Allow-list:** an entry past its review date fails, and so does an entry with no reason.
 
 The end-to-end proof, a PR that lowers a mock score and is blocked, is Phase 7's test.
+
+## On Render: the first deploys, and the proxy chain
+
+**First end-to-end `deploy.yml` run** (run 48986907188, merge commit a90ea4d):
+- **Build:** the image was built, and the mock eval gate passed inside it.
+- **Push:** the image was pushed as `sha256:c5d6691e4fee4d683779c780a6f2dc251b90dfef6d7616146f4583a5e39ddff0`.
+- **Deploy:** Render accepted the digest through the staging deploy hook.
+- **Switch:** staging served the new SHA **101 s** after the hook call.
+- **Smoke tests:** 11/11 passed.
+
+Production, created by hand from the first image (ba3c917), also passed the same 11 smoke checks, run from a workstation.
+
+**Per-client rate limits did not work on Render** (2026-12-12). Requests at 13 per minute, more than the 10/minute limit, all succeeded, whether `X-Forwarded-For` was forged or not sent at all. `TRUSTED_PROXY_HOPS=2`, set on production by hand, changed nothing.
+
+The staging-only `/debug/client` endpoint then showed what arrives (2026-12-14). There were 10 requests from one workstation: 5 plain and 5 with forged entries. The table lists entries counted from the end of `X-Forwarded-For`; the comparison was scripted so that no address was printed.
+
+| Entry | What it is | Across requests |
+|---|---|---|
+| entries before these three | whatever the client sent (forged entries land here) | — |
+| 3rd from the end | **the client**: equal to Cloudflare's `CF-Connecting-IP` and `True-Client-IP` | the same on all 10, forged or not |
+| 2nd from the end | a Cloudflare edge | 4 distinct values in 5 requests |
+| last | Render's proxy | 2 distinct values in 5 requests |
+
+So `TRUSTED_PROXY_HOPS` must be **3**. With 1 or 2, the limits keyed on a proxy that changes per request, so every request counted as a new client. The image now defaults to 3.
+
+Two more changes follow from this:
+- **CI uses the same chain.** The attack test and the measurement harness now send this three-entry chain, with proxy entries that change on every request.
+- **Staging guards it.** The staging smoke test checks that the address the limits use equals `CF-Connecting-IP`. Against the old image it correctly fails: the limits use position −1 while the client is at −3.
