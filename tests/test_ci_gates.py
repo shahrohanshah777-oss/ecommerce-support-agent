@@ -193,3 +193,13 @@ def test_history_page_lists_blocked_attempts_and_uptime(tmp_path):
     assert "v1.0.0" in page and ">released<" in page
     assert build_site.outcome({"released": True, "override_reason": "Groq down all week, hotfix"})[0] == \
         "released (override)"
+
+
+def test_smoke_waits_for_an_instance_started_after_the_deploy():
+    import sys
+    sys.path.insert(0, str(ROOT / "deploy"))
+    from smoke_test import newer
+
+    assert newer({"started_at": 2_000}, started_after=1_000)
+    assert not newer({"started_at": 900}, started_after=1_000)  # the old instance, same SHA
+    assert newer({}, started_after=1_000)  # a release from before started_at existed: SHA only
