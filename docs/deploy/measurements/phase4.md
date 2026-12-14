@@ -38,3 +38,18 @@ The first manual run of `deploy/uptime_check.py` against production (2026-12-14 
 | canary question | 1,657 ms |
 
 Raw result: `phase4/uptime_first_manual_check.json`. The hourly workflow records every check on the `uptime-log` branch.
+
+## Memory with tracing on (attack test, Render's free limits)
+
+Run 49236334623 (commit `cebbc04`) is the Phase 2 attack test with **every request traced**: `TRACE_SAMPLE_MOCK=1`, the worst case. Spans went to a local OTLP receiver standing in for Langfuse, under Render's limits of 512 MB and 0.1 CPU. Raw result: `phase4/abuse-tracing-on/` (log tail removed).
+
+| Measure | Result |
+|---|---|
+| requests traced | 326 |
+| export batches received | 71 |
+| failed exports | 0 |
+| peak container memory (cgroup) | **399.5 MiB** of 512 |
+| memory after 300 sustained requests | 366 MiB, flat |
+| checks | 15/15 passed, including "exported spans hold no admin token and no raw phone number" |
+
+For comparison, the same test with tracing off peaked at 415–462 MiB across six runs (runs 48960614665 to 49233929878, including a re-run of the same commit at 462.2 and 421.6). So the run-to-run spread is wider than any cost of tracing, and tracing adds no measurable memory.

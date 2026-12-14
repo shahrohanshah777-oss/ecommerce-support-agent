@@ -1,0 +1,304 @@
+{
+  "image": "abuse:production",
+  "profile": "render-free",
+  "tracing": {
+    "batches": 71,
+    "bytes": 2184954,
+    "service": {
+      "enabled": true,
+      "environment": "production",
+      "release": "cebbc04596ec",
+      "sample_mock": 1.0,
+      "daily_limit": 100000,
+      "model": "openai/gpt-oss-120b",
+      "day": "2026-12-14",
+      "traced_today": 326,
+      "sampled_out": 0,
+      "capped": 0,
+      "exported_batches": 71,
+      "failed_batches": 0
+    }
+  },
+  "ready_s": 71.5,
+  "memory_ready": {
+    "cgroup_current_mb": 341.9,
+    "cgroup_peak_mb": 359.0,
+    "cgroup_anon_mb": 331.1,
+    "cgroup_file_mb": 1.0,
+    "process_rss_mb": 413.1,
+    "process_peak_rss_mb": 422.1
+  },
+  "memory_after_abuse": {
+    "cgroup_current_mb": 350.0,
+    "cgroup_peak_mb": 364.9,
+    "cgroup_anon_mb": 338.2,
+    "cgroup_file_mb": 1.1,
+    "process_rss_mb": 423.0,
+    "process_peak_rss_mb": 434.8
+  },
+  "sustained": {
+    "requests": 300,
+    "status_counts": {
+      "200": 300
+    },
+    "samples": [
+      {
+        "requests": 25,
+        "seconds": 54,
+        "cgroup_current_mb": 363.9,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 352.0,
+        "cgroup_file_mb": 1.1,
+        "process_rss_mb": 445.9,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 50,
+        "seconds": 79,
+        "cgroup_current_mb": 364.1,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 352.4,
+        "cgroup_file_mb": 1.1,
+        "process_rss_mb": 446.4,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 75,
+        "seconds": 104,
+        "cgroup_current_mb": 368.0,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 356.4,
+        "cgroup_file_mb": 1.1,
+        "process_rss_mb": 450.3,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 100,
+        "seconds": 132,
+        "cgroup_current_mb": 371.6,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 360.4,
+        "cgroup_file_mb": 1.1,
+        "process_rss_mb": 454.3,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 125,
+        "seconds": 154,
+        "cgroup_current_mb": 379.5,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 367.8,
+        "cgroup_file_mb": 1.2,
+        "process_rss_mb": 451.5,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 150,
+        "seconds": 177,
+        "cgroup_current_mb": 369.9,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 358.3,
+        "cgroup_file_mb": 1.2,
+        "process_rss_mb": 452.2,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 175,
+        "seconds": 202,
+        "cgroup_current_mb": 370.2,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 358.6,
+        "cgroup_file_mb": 1.2,
+        "process_rss_mb": 452.5,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 200,
+        "seconds": 229,
+        "cgroup_current_mb": 367.6,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 355.9,
+        "cgroup_file_mb": 1.2,
+        "process_rss_mb": 449.9,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 225,
+        "seconds": 249,
+        "cgroup_current_mb": 368.4,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 356.6,
+        "cgroup_file_mb": 1.2,
+        "process_rss_mb": 450.5,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 250,
+        "seconds": 275,
+        "cgroup_current_mb": 368.4,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 356.7,
+        "cgroup_file_mb": 1.2,
+        "process_rss_mb": 450.6,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 275,
+        "seconds": 302,
+        "cgroup_current_mb": 367.0,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 355.2,
+        "cgroup_file_mb": 1.2,
+        "process_rss_mb": 449.2,
+        "process_peak_rss_mb": 473.4
+      },
+      {
+        "requests": 300,
+        "seconds": 322,
+        "cgroup_current_mb": 366.1,
+        "cgroup_peak_mb": 399.5,
+        "cgroup_anon_mb": 354.4,
+        "cgroup_file_mb": 1.2,
+        "process_rss_mb": 448.3,
+        "process_peak_rss_mb": 473.4
+      }
+    ]
+  },
+  "final_state": {
+    "running": true,
+    "oom_killed": false,
+    "exit_code": 0
+  },
+  "admin_token_in_logs": false,
+  "checks": [
+    {
+      "check": "ask: 11th request in a minute from one client gets 429",
+      "passed": true,
+      "codes": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        429,
+        429
+      ],
+      "retry_after": "44"
+    },
+    {
+      "check": "ask: forged X-Forwarded-For does not escape the limit",
+      "passed": true,
+      "codes": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        429,
+        429
+      ]
+    },
+    {
+      "check": "ask: beyond 4 concurrent answers, 503 instead of queueing",
+      "passed": true,
+      "codes": [
+        200,
+        200,
+        200,
+        200,
+        503,
+        503,
+        503,
+        503
+      ]
+    },
+    {
+      "check": "body: 20 KB -> 413, chunked without length -> 411",
+      "passed": true,
+      "codes": [
+        413,
+        411
+      ]
+    },
+    {
+      "check": "admin: no/wrong token 401, right token 200, 5 failures lock the client (429)",
+      "passed": true,
+      "codes": [
+        401,
+        401,
+        200,
+        401,
+        401,
+        401,
+        429
+      ]
+    },
+    {
+      "check": "mode: real requested while disabled -> answered in mock with a note",
+      "passed": true,
+      "mode": "mock",
+      "note": "Answered in mock mode: real-LLM mode is not enabled on this server."
+    },
+    {
+      "check": "headers: security headers on every response",
+      "passed": true,
+      "missing": []
+    },
+    {
+      "check": "ws: another site's origin is refused",
+      "passed": true
+    },
+    {
+      "check": "ws: 4th connection from one client refused",
+      "passed": true,
+      "status": 403
+    },
+    {
+      "check": "ws: 11th message in a minute is refused",
+      "passed": true,
+      "last": "too many messages: at most 10 per minute"
+    },
+    {
+      "check": "ws: 20 KB message closes the connection (1009)",
+      "passed": true,
+      "close_code": 1009
+    },
+    {
+      "check": "tracing: spans reach the receiver, no failed export",
+      "passed": true,
+      "batches": 71,
+      "failed": 0,
+      "traced": 326
+    },
+    {
+      "check": "tracing: exported spans hold no admin token and no raw phone number",
+      "passed": true
+    },
+    {
+      "check": "load: every sustained request answered, no OOM",
+      "passed": true,
+      "statuses": {
+        "200": 300
+      },
+      "final": {
+        "running": true,
+        "oom_killed": false,
+        "exit_code": 0
+      }
+    },
+    {
+      "check": "logs: the admin token never appears in the container log",
+      "passed": true
+    }
+  ]
+}
