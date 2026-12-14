@@ -13,6 +13,7 @@ graded demos or tests imports it.
 from __future__ import annotations
 
 import os
+import re
 from typing import Literal
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
@@ -70,10 +71,14 @@ class Settings(BaseSettings):
     # service's own origin is always allowed; nothing else is by default.
     allowed_origins: str = ""
 
-    # --- tracing (Phase 4); both keys or neither -------------------------------
-    langfuse_public_key: SecretStr | None = None
+    # --- tracing (Phase 4, api/tracing.py): on only when the key and project ID are set ---
+    # Langfuse's OTLP endpoint takes the project's secret key as a Bearer token plus the
+    # project ID (langfuse.com/integrations/native/opentelemetry, checked 2026-12-14).
     langfuse_secret_key: SecretStr | None = None
-    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_project_id: str | None = None
+    langfuse_otel_endpoint: str = "https://cloud.langfuse.com/api/public/otel/v1/traces"  # EU region
+    trace_sample_mock: float = Field(default=1.0, ge=0.0, le=1.0)  # share of mock requests traced
+    trace_daily_limit: int = Field(default=100, ge=0, le=100_000)  # mock traces per UTC day
 
     # --- build metadata, baked in by deploy/Dockerfile --------------------------
     git_sha: str = "unknown"
@@ -120,8 +125,12 @@ class Settings(BaseSettings):
                 problems.append("ALLOWED_ORIGINS entries must start with https:// or http://")
         if self.admin_token is not None and len(self.admin_token.get_secret_value()) < 32:
             problems.append("ADMIN_TOKEN must be at least 32 characters")
-        if (self.langfuse_public_key is None) != (self.langfuse_secret_key is None):
-            problems.append("set both LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY, or neither")
+        if (self.langfuse_secret_key is None) != (not self.langfuse_project_id):
+            problems.append("set both LANGFUSE_SECRET_KEY and LANGFUSE_PROJECT_ID, or neither")
+        # https only; plain http just for a receiver on this machine (the CI attack test's sink)
+        local = re.match(r"http://(localhost|127\.0\.0\.1|host\.docker\.internal)(:\d+)?/", self.langfuse_otel_endpoint)
+        if not (self.langfuse_otel_endpoint.startswith("https://") or local):
+            problems.append("LANGFUSE_OTEL_ENDPOINT must start with https://")
         if self.is_deployed and self.embedding_backend != "onnx":
             problems.append("staging/production images must use EMBEDDING_BACKEND=onnx (512 MB host)")
         if problems:
