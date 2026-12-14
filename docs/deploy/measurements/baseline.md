@@ -75,7 +75,7 @@ Resident memory after each step, in the order the app loads things, from one pro
 | Top-3 chunk IDs, similarity (4 dp), IDK (0.34) and order-policy (0.49) decisions: 65 queries × 2 collections | identical | identical |
 | Mock generator output for every query × document × collection (1,690 pairs) | identical | identical |
 
-This is strong evidence, but CLAUDE.md asks for more before adoption. Phase 1 builds the embedder behind a config flag, then reruns the retrieval eval, the IDK calibration and both eval sets with it and diffs them against the committed results.
+This is strong evidence, but the deployment plan asks for more before adoption. Phase 1 builds the embedder behind a config flag, then reruns the retrieval eval, the IDK calibration and both eval sets with it and diffs them against the committed results.
 
 ### How to read the memory numbers
 
