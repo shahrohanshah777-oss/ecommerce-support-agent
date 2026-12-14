@@ -50,6 +50,7 @@ from api import hardening as hard  # noqa: E402
 
 hard.install_per_request_mode()  # before the pipeline modules run any request
 hard.install_mode_keyed_cache()
+hard.install_email_masking_in_logs()  # Rohan's decision, 2026-12-14 (docs/deploy/decisions.md)
 
 import config  # noqa: E402
 import memory  # noqa: E402
