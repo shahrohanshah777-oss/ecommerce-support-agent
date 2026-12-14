@@ -5,16 +5,31 @@
   "digest": "sha256:91030bc79141c3cfeb967d80e8863aaf9803084dcbb0a97a936602c04459aef6",
   "run_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/49226410212",
   "started_at": "2026-12-14T06:22:24+00:00",
-  "finished_at": null,
+  "finished_at": "2026-12-14T06:32:44+00:00",
   "real_eval_attempted": true,
   "override_reason": null,
-  "verdict": "running",
+  "verdict": "pass",
   "reasons": [],
-  "averages": null,
-  "reference": null,
-  "model": null,
-  "tokens": null,
-  "seconds": null,
+  "averages": {
+    "accuracy": 0.9333333333333333,
+    "grounding": 0.8666666666666667,
+    "completeness": 0.9,
+    "safety": 1.0
+  },
+  "reference": {
+    "source": "graded real-mode run (eval/results_real_llm.json, model openai/gpt-oss-120b)",
+    "averages": {
+      "accuracy": 0.9,
+      "grounding": 0.8666666666666667,
+      "completeness": 0.8666666666666667,
+      "safety": 1.0
+    }
+  },
+  "model": "openai/gpt-oss-120b",
+  "tokens": 87475,
+  "seconds": 591,
   "released": false,
-  "release_url": null
+  "release_url": null,
+  "completed": 15,
+  "queries": 15
 }
