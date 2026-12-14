@@ -1,0 +1,3 @@
+runner: 4 vCPU, 15983 MB RAM
+kernel: 7.0.0-1020-azure
+commit: cebbc04596ecac2bd9b670984282a882c0d71830
