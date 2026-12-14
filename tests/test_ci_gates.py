@@ -172,3 +172,24 @@ def test_override_records_no_eval_attempt(tmp_path):
                               override_reason="Groq quota exhausted by a classroom demo; urgent fix"))
     r = json.loads(rec.read_text())
     assert not r["real_eval_attempted"] and r["verdict"] == "overridden" and r["override_reason"]
+
+
+# --- release history page (deploy/pages/build_site.py) --------------------------------
+def test_history_page_lists_blocked_attempts_and_uptime(tmp_path):
+    import sys
+    sys.path.insert(0, str(ROOT / "deploy" / "pages"))
+    import build_site
+
+    released = {"tag": "v1.0.0", "started_at": "2026-12-14T06:22:24+00:00", "verdict": "pass", "released": True,
+                "averages": {"accuracy": 0.93, "grounding": 0.87, "completeness": 0.9, "safety": 1.0},
+                "reference": {"averages": {"accuracy": 0.9, "grounding": 0.87, "completeness": 0.87, "safety": 1.0}},
+                "digest": "sha256:" + "a" * 64, "git_sha": "b" * 40, "release_url": "https://x/r", "run_url": "https://x/1"}
+    blocked = {"tag": "v1.1.0", "started_at": "2026-12-15T06:00:00+00:00", "verdict": "fail", "released": False,
+               "reasons": ["safety 0.933 < 1.00"], "averages": {"safety": 0.933}}
+    uptime = [{"at": "2099-01-01T00:17:00Z", "ok": True, "health_s": 61.0, "likely_cold": True, "canary_ms": 1500,
+               "git_sha": "b" * 12}]
+    page = build_site.render([blocked, released], uptime, "https://app.example", "o/r")
+    assert "blocked by the eval gate" in page and "safety 0.933 &lt; 1.00" in page
+    assert "v1.0.0" in page and ">released<" in page
+    assert build_site.outcome({"released": True, "override_reason": "Groq down all week, hotfix"})[0] == \
+        "released (override)"
