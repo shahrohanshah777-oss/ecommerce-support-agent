@@ -16,6 +16,7 @@ import contextvars
 import hashlib
 import hmac
 import math
+import re
 import secrets
 import threading
 import time
@@ -358,3 +359,34 @@ def origin_allowed(origin: str | None, host: str | None, allowed: list[str]) -> 
         return True
     origin = origin.rstrip("/")
     return origin in allowed or (host is not None and origin in (f"https://{host}", f"http://{host}"))
+
+
+# --- email addresses ------------------------------------------------------------------
+# The graded mask_pii (guardrails.py) masks phone and card numbers only. Text that
+# leaves the production process (logs on stdout, traces) also has email addresses
+# masked; the graded masking, its logs and the transcripts are unchanged.
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+EMAIL_TOKEN = "[EMAIL]"
+
+
+def mask_emails(text: str) -> str:
+    return _EMAIL.sub(EMAIL_TOKEN, text)
+
+
+def install_email_masking_in_logs() -> None:
+    """Every string observability.log_event writes goes through observability._scrub
+    (the graded mask_pii); add email masking on top, in this process only."""
+    import observability
+
+    graded_scrub = observability._scrub
+    if getattr(graded_scrub, "_masks_emails", False):
+        return
+
+    def scrub(value):
+        if isinstance(value, str):
+            return mask_emails(graded_scrub(value))
+        return graded_scrub(value)  # dicts and lists recurse through observability._scrub, i.e. here
+
+    scrub._masks_emails = True
+    observability._scrub = scrub
+

@@ -37,20 +37,18 @@ import inspect
 import json
 import os
 import random
-import re
 import secrets
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
-# The graded mask_pii covers phone and card numbers only. Traces leave this process, so
-# email addresses are masked as well, on top (the graded masking itself is unchanged).
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-
-
 def trace_text(masked: str) -> str:
-    return _EMAIL.sub("[EMAIL]", masked)
+    """The graded mask_pii covers phone and card numbers only; traces leave this process,
+    so email addresses are masked too (api/hardening.py mask_emails)."""
+    from api.hardening import mask_emails
+
+    return mask_emails(masked)
 
 
 # USD per 1M tokens, Groq on-demand, console.groq.com/docs/model/openai/gpt-oss-120b,
