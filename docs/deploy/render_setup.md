@@ -48,7 +48,7 @@ Then GitHub → the repository → **Settings → Environments**:
 | `staging` | the staging service's deploy hook URL | `https://<staging service>.onrender.com` |
 | `production` | the production service's deploy hook URL | `https://<production service>.onrender.com` |
 
-`SERVICE_URL` is not secret. Claude can set it with `gh variable set` once you give the URLs.
+`SERVICE_URL` is not secret. It is set with `gh variable set` once the URLs are known.
 
 ## 4. First deploy
 

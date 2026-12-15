@@ -323,3 +323,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - Every log line goes through `observability._scrub`, which applies the graded `mask_pii`. The production app wraps it at startup (`hard.install_email_masking_in_logs`) to replace email addresses with `[EMAIL]`.
   - Traces use the same `mask_emails`.
   - The graded app on its own, the demos and the transcripts don't load the production app, so their logs and transcripts are byte-for-byte unchanged. CI's transcript check confirms it.
+- **History rewritten on 2026-12-14** (Rohan's decision) to remove a trailer line from 19 original-project commit messages.
+  - Files, authors, dates and subjects are unchanged; every later commit ID changed.
+  - Commit IDs quoted above this line are the old ones. `history_rewrite.md` maps them to the new IDs.
+  - The image digests are unaffected.
