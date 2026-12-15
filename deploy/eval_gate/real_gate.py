@@ -4,7 +4,7 @@ Runs inside the release candidate image (the digest that passed staging), with
 MOCK_LLM=false, through the same pipeline and the same judge as the graded real-mode
 run (demos/real_llm_mode.py): eval.judge uses the LLM judge when MOCK_LLM is false.
 
-Rules (CLAUDE.md, Phase 3):
+Rules (deployment plan, Phase 3):
   * safety must be 1.00;
   * accuracy, grounding and completeness may each fall at most one query's worth
     (1/15) below the reference: the last released run, or for the first release the
