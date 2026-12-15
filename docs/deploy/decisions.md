@@ -327,3 +327,29 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - Files, authors, dates and subjects are unchanged; every later commit ID changed.
   - Commit IDs quoted above this line are the old ones. `history_rewrite.md` maps them to the new IDs.
   - The image digests are unaffected.
+
+## 2026-12-15: release eval in daily batches (approved by Rohan)
+
+**Why.** On 2026-12-15 Groq reported a limit of **100 requests a day** for `openai/gpt-oss-120b` (see `free_tier_limits.md`). One release eval makes more requests than that: CrewAI's agents, the AutoGen review and the LLM judge each call the model, and 429 retries count too. So `v0.2.2`'s quota check (which wanted 300 requests left) blocked the release, correctly, twice.
+
+**Alternatives rejected.**
+- Ollama Cloud: bills every token from paid credits (ollama.com/pricing, read 2026-12-15).
+- Running the model ourselves: `gpt-oss-120b` needs a large GPU, and neither Render's free service nor GitHub's free runners have one.
+- A smaller model: it would measure a different model from the one production uses.
+- Releasing with the override: it skips the eval for a release that changes the request path.
+
+**Design.** `deploy/eval_gate/real_gate.py` runs the 15 queries in **batches, at most one a day**:
+- **Budgeting:** before each query it checks that today's requests cover the next query and still leave **25 requests for the live demo**. The next query is budgeted at the largest measured query so far, or 20 before any are measured. Otherwise the batch stops as **partial**.
+- **Request counting:** the gate counts its own requests (each row records how many its query used), reads Groq's rate-limit headers from every response, and paces itself to 10 requests a minute and to the per-minute token window.
+- **Groq's daily limit:** if the limit is hit mid-query, that query's answer is discarded and the query runs again in the next batch. Any other error is **incomplete** and blocks the attempt, as before.
+- **Resuming:** the ledger record keeps the scored rows. The next batch resumes only on the **same image digest**, within 7 days, and is judged against the reference recorded when the attempt began.
+- **Scheduling:** `release.yml` runs every 6 hours. When a batch is due (24 hours after the last one started), it runs the next batch; when nothing is due, one small job checks the ledger and makes no Groq call.
+- **Verdict:** decided only when all 15 queries have scores, by the unchanged rules: safety 1.00, and the other metrics at most 1/15 below the reference. The production approval still follows a pass.
+
+**What this changes in meaning.** Nothing in the rules, the questions, the judge or the image. The queries of one release are spread over two or three days. Groq could change the model between batches, so the scores span those days; the gate already allows for noise with its 1/15 tolerance.
+
+**Consequences.**
+- A release takes about two to three days from tag to approval.
+- The live demo shares the same 100 requests a day, so real-mode answers are scarce; when they run out, the service answers in mock mode and says so. The 40,000-token demo budget is no longer the binding limit; the request limit is.
+- `v0.2.2` was tagged before this change. Its commit carries the old gate, so it can't run in batches and stays unreleased. The next release tag includes the new gate.
+

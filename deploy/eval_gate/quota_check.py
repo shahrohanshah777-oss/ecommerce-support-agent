@@ -1,22 +1,22 @@
-"""Can a real-LLM release eval run now? Fail closed if in doubt.
+"""Can a batch of the real-LLM release eval run now? Fail closed if in doubt.
 
-Groq's free tier limits gpt-oss-120b to 200,000 tokens per day, per organisation, over a
-rolling window (a 429 on 2026-12-12 said "try again in 13m", not "at midnight"). One
-release eval (15 queries plus the LLM judge) uses about 110,000-140,000 tokens. Groq
-reports remaining requests per day and tokens per MINUTE in its response headers, but
-publishes no remaining tokens per DAY, so the daily budget can't be read in advance.
+Groq limits gpt-oss-120b per organisation over a rolling window: 200,000 tokens and (as
+checked on 2026-12-15) 100 requests a day. One full release eval (15 queries plus the LLM
+judge) used 87,475 tokens (v0.1.0) but needs more requests than one day allows, so
+real_gate.py runs it in daily batches. Groq reports requests left today and tokens left
+this MINUTE in its response headers, but publishes no tokens left per DAY.
 The checks, all of which must pass:
 
-  1. Ledger: no real eval was attempted in the last 24 hours (records on the
-     eval-history branch, deploy/eval_gate/history/*.json; attempts that failed count
-     too, because they spent tokens). At most one real eval a day, as the plan requires.
+  1. Ledger: no eval batch started in the last 24 hours (records on the eval-history
+     branch, deploy/eval_gate/history/*.json; batches that failed count too, because they
+     spent requests). At most one batch a day.
   2. Probe: one tiny request to Groq (a few tokens) succeeds, so the organisation isn't
-     already rate-limited (a 429 here usually means the daily tokens are used up), and
-     at least MIN_REQUESTS_LEFT requests remain today (the eval makes ~150 LLM calls).
+     already rate-limited, and at least MIN_REQUESTS_LEFT requests remain today: one
+     query's estimate plus the reserve kept for the live demo (real_gate.py's numbers).
 
-If the probe passes but the daily tokens run out mid-eval anyway (the organisation is
-also used elsewhere), real_gate.py stops at the first error and reports INCOMPLETE:
-the release is still blocked, never approved on partial results.
+If today's requests run out mid-batch anyway (the live demo uses the same organisation),
+real_gate.py discards the interrupted query and ends the batch as partial; the release
+is never approved on partial results.
 
     GROQ_API_KEY=... python deploy/eval_gate/quota_check.py --history DIR [--out FILE]
 
@@ -35,21 +35,25 @@ from pathlib import Path
 
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
 MODEL = os.environ.get("LLM_MODEL", "openai/gpt-oss-120b")
-MIN_REQUESTS_LEFT = 300
+# Same numbers as real_gate.RESERVE_REQUESTS and FIRST_QUERY_ESTIMATE (a test checks).
+RESERVE_REQUESTS = 25
+FIRST_QUERY_ESTIMATE = 20
+MIN_REQUESTS_LEFT = RESERVE_REQUESTS + FIRST_QUERY_ESTIMATE
 WINDOW = dt.timedelta(hours=24)
 
 
 def recent_attempts(history: Path, now: dt.datetime) -> list[dict]:
-    """Ledger entries of real evals attempted within the window (newest first)."""
+    """Ledger entries whose latest eval batch started within the window (newest first)."""
     out = []
     for p in sorted(history.glob("*.json")):
         try:
             rec = json.loads(p.read_text(encoding="utf-8"))
-            at = dt.datetime.fromisoformat(rec["started_at"])
+            last = rec.get("last_batch_at") or rec["started_at"]
+            at = dt.datetime.fromisoformat(last)
         except (ValueError, KeyError, json.JSONDecodeError):
             continue
         if rec.get("real_eval_attempted") and now - at < WINDOW:
-            out.append({"file": p.name, "started_at": rec["started_at"], "verdict": rec.get("verdict")})
+            out.append({"file": p.name, "started_at": last, "verdict": rec.get("verdict")})
     return sorted(out, key=lambda r: r["started_at"], reverse=True)
 
 
@@ -75,7 +79,7 @@ def probe(api_key: str) -> dict:
 def decide(attempts: list[dict], probed: dict) -> list[str]:
     reasons = []
     if attempts:
-        reasons.append(f"a real eval was already attempted in the last 24 h ({attempts[0]['started_at']}, "
+        reasons.append(f"a real-eval batch already started in the last 24 h ({attempts[0]['started_at']}, "
                        f"{attempts[0]['file']}): at most one a day")
     status = probed.get("status")
     if status == 429:
@@ -86,7 +90,8 @@ def decide(attempts: list[dict], probed: dict) -> list[str]:
     else:
         left = probed.get("x-ratelimit-remaining-requests")
         if left is None or not left.isdigit() or int(left) < MIN_REQUESTS_LEFT:
-            reasons.append(f"only {left} Groq requests left today (need {MIN_REQUESTS_LEFT})")
+            reasons.append(f"only {left} Groq requests left today (need {MIN_REQUESTS_LEFT}: one query, "
+                           f"plus {RESERVE_REQUESTS} kept for the live demo)")
     return reasons
 
 
@@ -103,11 +108,16 @@ def main() -> int:
     attempts = recent_attempts(args.history, now)
     probed = probe(key)
     reasons = decide(attempts, probed)
+    left = probed.get("x-ratelimit-remaining-requests")
     report = {"checked_at": now.isoformat(timespec="seconds"), "recent_attempts": attempts, "probe": probed,
               "go": not reasons, "reasons": reasons,
-              "note": "Groq publishes no remaining tokens per day; a mid-run shortfall makes the eval INCOMPLETE."}
+              "requests_left": int(left) if left and left.isdigit() else None,
+              "note": "The eval runs in daily batches; a batch stops while the reserve for the live demo is intact."}
     if args.out:
         args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if os.environ.get("GITHUB_OUTPUT"):  # for the release workflow's real-eval job
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"requests_left={report['requests_left'] or ''}\n")
     print(json.dumps(report, indent=2))
     for r in reasons:
         print(f"::error::quota check: {r}")
