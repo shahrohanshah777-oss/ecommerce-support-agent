@@ -44,6 +44,8 @@ def outcome(r: dict) -> tuple[str, str]:
         return "blocked (eval incomplete)", "bad"
     if r.get("verdict") == "pass":
         return "eval passed, not released", "warn"
+    if r.get("verdict") in ("partial", "running") and r.get("batches"):
+        return f"eval in progress ({r.get('completed') or 0}/{r.get('queries') or 15} queries)", "warn"
     return "attempt recorded, no result", "warn"
 
 

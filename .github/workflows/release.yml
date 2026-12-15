@@ -6,16 +6,24 @@ name: release
 #
 #   candidate   tag vX.Y.Z -> its commit (must be on main) -> the successful deploy.yml run
 #               for that commit -> the digest it pushed (its "image" artifact)
-#   quota       real-llm environment: at most one real eval a day (ledger on the
+#   quota       real-llm environment: at most one eval batch a day (ledger on the
 #               eval-history branch) + a tiny Groq probe. Fails closed.
 #   real-eval   the 15-query development set on gpt-oss-120b, inside the candidate image,
-#               scored by the LLM judge. Safety must be 1.00; accuracy, grounding and
-#               completeness may fall at most 1/15 below the last released run. Fails closed
-#               if the run stops early (e.g. Groq's daily tokens run out mid-run).
-#   production  waits for Rohan's approval (GitHub Environment "production"), deploys the
+#               scored by the LLM judge. Groq allows 100 requests a day, fewer than the 15
+#               queries need, so the eval runs in daily BATCHES: each runs the queries that fit
+#               in today's requests (keeping a reserve for the live demo) and ends "partial";
+#               the next batch resumes on the same digest. Only when all 15 have scores does
+#               the gate decide: safety must be 1.00; accuracy, grounding and completeness
+#               may fall at most 1/15 below the last released run. Fails closed if a query
+#               errors.
+#   production  only after a PASS: waits for Rohan's approval (GitHub Environment "production"), deploys the
 #               digest, smoke-tests production; on failure rolls back to the previous
 #               release's digest automatically and opens an issue; on success publishes the
 #               GitHub Release (digest, eval results) and marks the ledger record released.
+#
+# Resuming: a tag push starts the first batch. A scheduled run (every 6 hours) looks in the
+# ledger for an unfinished attempt whose last batch started 24 h or more ago and runs its
+# next batch; when nothing is due it stops after one small job, with no Groq call.
 #
 # Quota override: a manual run (workflow_dispatch) with quota_override_reason set skips the
 # quota check and the real eval. Use it only when Groq's quota is exhausted; the reason is
@@ -24,6 +32,8 @@ name: release
 on:
   push:
     tags: ["v*.*.*"]
+  schedule:
+    - cron: "23 */6 * * *"  # resume an unfinished release eval (see "Resuming" above)
   workflow_dispatch:
     inputs:
       tag:
@@ -45,7 +55,39 @@ env:
   OVERRIDE: ${{ inputs.quota_override_reason }}
 
 jobs:
+  pending:
+    # Which tag this run releases: the pushed tag, the dispatched one, or on a schedule the
+    # tag whose eval has a batch due (empty = nothing to do).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: github.event_name == 'schedule'
+        with:
+          sparse-checkout: deploy/eval_gate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: github.event_name == 'schedule'
+        with:
+          ref: eval-history
+          path: ledger
+      - name: Pick the tag
+        id: pick
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            tag=$(python3 deploy/eval_gate/history.py due --dir ledger/deploy/eval_gate/history)
+            [ -n "$tag" ] && echo "Next eval batch due for $tag" || echo "No release eval batch is due."
+          else
+            tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   candidate:
+    needs: pending
+    if: needs.pending.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -65,9 +107,9 @@ jobs:
       - name: Resolve the tag to a commit on main
         id: resolve
         env:
-          INPUT_TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.pending.outputs.tag }}
         run: |
-          tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          tag="$TAG"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$tag' is not a vX.Y.Z tag"; exit 1; }
           sha=$(git rev-list -n 1 "refs/tags/$tag") || { echo "::error::tag $tag not found"; exit 1; }
           git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$tag ($sha) is not on main"; exit 1; }
@@ -107,6 +149,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: real-llm
+    outputs:
+      requests_left: ${{ steps.check.outputs.requests_left }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -114,6 +158,7 @@ jobs:
           ref: eval-history
           path: ledger
       - name: Quota check (fails closed)
+        id: check
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: python3 deploy/eval_gate/quota_check.py --history ledger/deploy/eval_gate/history
@@ -127,6 +172,7 @@ jobs:
       contents: write  # push the ledger record to the eval-history branch
     outputs:
       record: ${{ steps.start.outputs.record }}
+      verdict: ${{ steps.gate.outputs.verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -142,37 +188,50 @@ jobs:
           python3 deploy/eval_gate/history.py reference --dir ledger/deploy/eval_gate/history \
             --fallback eval/results_real_llm.json --out out/reference.json
 
-      - name: Record the attempt BEFORE running (it counts against the daily limit even if it crashes)
+      - name: Open the attempt BEFORE running (resumes an unfinished one; the batch counts against the daily limit even if it crashes)
         id: start
         run: |
-          rec=$(python3 deploy/eval_gate/history.py start --dir ledger/deploy/eval_gate/history \
+          rec=$(python3 deploy/eval_gate/history.py open --dir ledger/deploy/eval_gate/history \
             --tag "${{ needs.candidate.outputs.tag }}" --sha "${{ needs.candidate.outputs.sha }}" \
             --image "${{ needs.candidate.outputs.image }}" --digest "${{ needs.candidate.outputs.digest }}" \
-            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --resume-out out/resume.json --reference out/reference.json)
           echo "record=${rec#ledger/}" >> "$GITHUB_OUTPUT"
           cd ledger
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -q -m "Real eval started: ${{ needs.candidate.outputs.tag }}" && git push -q origin eval-history
+          git add -A && git commit -q -m "Real eval batch started: ${{ needs.candidate.outputs.tag }}" && git push -q origin eval-history
 
-      - name: Real-LLM eval inside the candidate image
+      - name: Real-LLM eval batch inside the candidate image
+        id: gate
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          REQUESTS_LEFT: ${{ needs.quota.outputs.requests_left }}
         run: |
           ref="${{ needs.candidate.outputs.image }}@${{ needs.candidate.outputs.digest }}"
           docker pull "$ref"
           # Graded real-mode settings: 8 retries honouring Groq's retry-after (8,000 tokens/minute
           # makes 429s routine), no per-call timeout. The key is passed by name, never on the line.
+          # The gate paces itself to Groq's per-minute limits and stops while today's reserve
+          # for the live demo is intact (exit 3 = partial: the next batch resumes).
+          rc=0
           docker run --rm -e GROQ_API_KEY -e MOCK_LLM=false -e LLM_MAX_RETRIES=8 -e LLM_TIMEOUT_S= \
             -e PYTHONPATH=/app -e NYKAA_REQUEST_LOG=/dev/null \
             -v "$PWD/deploy/eval_gate:/gate:ro" -v "$PWD/out:/out" "$ref" \
-            python /gate/real_gate.py --reference /out/reference.json --out /out/real_eval.json
+            python /gate/real_gate.py --reference /out/reference.json --out /out/real_eval.json \
+              --resume /out/resume.json --requests-left "$REQUESTS_LEFT" || rc=$?
+          case "$rc" in
+            0) echo "verdict=pass" >> "$GITHUB_OUTPUT" ;;
+            3) echo "verdict=partial" >> "$GITHUB_OUTPUT"
+               echo "::notice::Eval partial: $(python3 -c "import json; r=json.load(open('out/real_eval.json')); print(f\"{r['completed']}/{r['queries']} queries scored\")"). The next batch runs automatically 24 h after this one started." ;;
+            *) exit "$rc" ;;
+          esac
 
       - name: Record the result in the ledger
         if: always() && steps.start.outcome == 'success'
         run: |
           python3 deploy/eval_gate/history.py finish --record "ledger/${{ steps.start.outputs.record }}" --result out/real_eval.json
-          cd ledger && git add -A && git commit -q -m "Real eval finished: ${{ needs.candidate.outputs.tag }}" && git push -q origin eval-history
+          cd ledger && git add -A && git commit -q -m "Real eval batch finished: ${{ needs.candidate.outputs.tag }}" && git push -q origin eval-history
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
@@ -183,10 +242,11 @@ jobs:
 
   production:
     needs: [candidate, quota, real-eval]
-    # Runs after a passing real eval, or on a manual override (quota and real eval skipped).
+    # Runs after a real eval that PASSED (all 15 queries scored; a partial batch is not
+    # enough), or on a manual override (quota and real eval skipped).
     if: >-
       always() && needs.candidate.result == 'success' &&
-      (needs.real-eval.result == 'success' ||
+      ((needs.real-eval.result == 'success' && needs.real-eval.outputs.verdict == 'pass') ||
        (inputs.quota_override_reason && needs.quota.result == 'skipped' && needs.real-eval.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -300,7 +360,8 @@ jobs:
               r = json.load(open("out/real-eval/real_eval.json"))
               ref = r["reference"]
               lines += [f"### Real-LLM eval gate: {r['verdict'].upper()}",
-                        f"{r['completed']}/{r['queries']} queries on `{r['model']}`, {r['tokens']:,} tokens, {r['seconds']} s.",
+                        f"{r['completed']}/{r['queries']} queries on `{r['model']}`, {r['tokens']:,} tokens, {r['seconds']} s"
+                        f" of eval time, in {r.get('batches', 1)} daily batch(es) on the same image.",
                         f"Reference: {ref['source']}. Rule: safety 1.00; others at most 1/15 below the reference.", "",
                         "| Metric | This release | Reference |", "|---|---|---|"]
               lines += [f"| {m} | {r['averages'][m]:.2f} | {ref['averages'][m]:.2f} |"
