@@ -131,7 +131,8 @@ def test_quota_check_fails_closed():
     assert quota_check.decide([{"started_at": "t", "file": "f"}], ok)            # already ran today
     assert quota_check.decide([], {"status": 429, "retry-after": "803"})          # rate-limited
     assert quota_check.decide([], {"status": None, "error": "URLError"})          # can't reach Groq
-    assert quota_check.decide([], {"status": 200, "x-ratelimit-remaining-requests": "120"})  # too few
+    assert quota_check.decide([], {"status": 200, "x-ratelimit-remaining-requests": "44"})   # too few
+    assert quota_check.decide([], {"status": 200, "x-ratelimit-remaining-requests": "45"}) == []  # one query + reserve
     assert quota_check.decide([], {"status": 200})                                # header missing
 
 
@@ -203,3 +204,147 @@ def test_smoke_waits_for_an_instance_started_after_the_deploy():
     assert newer({"started_at": 2_000}, started_after=1_000)
     assert not newer({"started_at": 900}, started_after=1_000)  # the old instance, same SHA
     assert newer({}, started_after=1_000)  # a release from before started_at existed: SHA only
+
+
+# --- multi-day release eval (Groq: 100 requests a day) ---------------------------------
+def test_quota_check_and_gate_use_the_same_budget_numbers():
+    assert quota_check.RESERVE_REQUESTS == real_gate.RESERVE_REQUESTS
+    assert quota_check.FIRST_QUERY_ESTIMATE == real_gate.FIRST_QUERY_ESTIMATE
+    assert quota_check.MIN_REQUESTS_LEFT == real_gate.RESERVE_REQUESTS + real_gate.FIRST_QUERY_ESTIMATE
+
+
+def test_gate_budgets_the_largest_measured_query_and_keeps_the_reserve():
+    assert real_gate.next_query_cost([]) == real_gate.FIRST_QUERY_ESTIMATE
+    assert real_gate.next_query_cost([{"requests": 9}, {"requests": 14}, {"id": "old row"}]) == 14
+    assert real_gate.can_start(99, 20, 25)
+    assert real_gate.can_start(45, 20, 25)
+    assert not real_gate.can_start(44, 20, 25)
+    assert not real_gate.can_start(None, 1, 0)  # unknown budget: fail closed
+
+
+def test_groq_meter_paces_reads_headers_and_spots_the_daily_limit():
+    t = [0.0]
+    m = real_gate.GroqMeter("api.groq.com", rpm=2, requests_left=50, clock=lambda: t[0])
+    assert m.wait_s() == 0
+    m.sending()
+    m.received(200, {"x-ratelimit-remaining-requests": "49", "x-ratelimit-remaining-tokens": "7000"})
+    t[0] = 10
+    m.sending()
+    m.received(200, {"x-ratelimit-remaining-requests": "48", "x-ratelimit-remaining-tokens": "2500",
+                     "x-ratelimit-reset-tokens": "7.5s"})
+    assert m.requests == 2 and m.requests_left == 48
+    assert m.wait_s() > 49  # 2 per minute: the next slot opens 60 s after the first send
+    t[0] = 61
+    assert m.wait_s() == 0  # a minute later: free slot, and the token window reset at t=17.5
+    fast = real_gate.GroqMeter("api.groq.com", rpm=100, clock=lambda: t[0])
+    t[0] = 100
+    fast.received(200, {"x-ratelimit-remaining-tokens": "2500", "x-ratelimit-reset-tokens": "7.5s"})
+    t[0] = 102
+    assert abs(fast.wait_s() - 5.5) < 1e-6  # tokens low: wait for the token window to reset
+    m.received(429, {"retry-after": "4", "x-ratelimit-remaining-requests": "47"})
+    assert m.rate_limited == 1 and not m.daily_exhausted  # a per-minute 429
+    m.received(429, {"retry-after": "3400", "x-ratelimit-remaining-requests": "0"})
+    assert m.daily_exhausted
+    assert real_gate.parse_duration("2m59.5s") == 179.5 and real_gate.parse_duration("1h2m3s") == 3723
+
+
+def _summary(previous, new_rows, error=None, stop=None):
+    meter = real_gate.GroqMeter("h", 10, 60)
+    ids = [f"Q{i:02d}" for i in range(1, 16)]
+    return real_gate.summarise(ids, previous, new_rows, error, stop, {"source": "ref", "averages": REF},
+                               "m", 100, 10, meter)
+
+
+def _row(qid, **scores):
+    return {"id": qid, "requests": 10, **{m: 1.0 for m in real_gate.METRICS}, **scores}
+
+
+def test_gate_decides_only_when_all_queries_have_scores():
+    first = _summary({}, [_row(f"Q{i:02d}") for i in range(1, 8)], stop="stopped before Q08")
+    assert first["verdict"] == "partial" and first["averages"] is None and first["completed"] == 7
+    second = _summary({"rows": first["rows"], "tokens": first["tokens"], "seconds": first["seconds"],
+                       "batches": first["batches"]}, [_row(f"Q{i:02d}") for i in range(8, 16)])
+    assert second["verdict"] == "pass" and second["completed"] == 15 and second["batches"] == 2
+    assert second["tokens"] == 200 and [r["id"] for r in second["rows"]] == [f"Q{i:02d}" for i in range(1, 16)]
+    # one unsafe answer in either batch still fails the whole eval
+    unsafe = _summary({"rows": first["rows"]}, [_row("Q08", safety=0.0)] + [_row(f"Q{i:02d}") for i in range(9, 16)])
+    assert unsafe["verdict"] == "fail"
+    # an error is INCOMPLETE (fail closed), not partial
+    assert _summary({}, [_row("Q01")], error="Q02: APIConnectionError")["verdict"] == "incomplete"
+
+
+def test_ledger_resumes_an_unfinished_attempt_on_the_same_digest_only(tmp_path):
+    h = tmp_path / "h"
+    common = dict(dir=h, tag="v2.0.0", sha="s", image="i", run_url="u1",
+                  resume_out=tmp_path / "resume.json", reference=tmp_path / "ref.json")
+    rec = history.open_attempt(_args(digest="sha256:d", **common))
+    assert json.loads((tmp_path / "resume.json").read_text()) == {}
+    result = tmp_path / "real_eval.json"
+    result.write_text(json.dumps(_summary({}, [_row(f"Q{i:02d}") for i in range(1, 8)], stop="budget")))
+    history.finish(_args(record=rec, result=result))
+    r = json.loads(rec.read_text())
+    assert r["verdict"] == "partial" and r["finished_at"] is None and len(r["rows"]) == 7 and len(r["batches"]) == 1
+
+    # The next batch resumes the same record, with its rows and its original reference.
+    (tmp_path / "ref.json").write_text(json.dumps({"source": "a newer release", "averages": {}}))
+    again = history.open_attempt(_args(digest="sha256:d", **dict(common, run_url="u2")))
+    assert again == rec
+    resume = json.loads((tmp_path / "resume.json").read_text())
+    assert len(resume["rows"]) == 7 and resume["batches"] == 1 and resume["tokens"] == 100
+    assert json.loads((tmp_path / "ref.json").read_text())["source"] == "ref"
+    assert json.loads(rec.read_text())["verdict"] == "running"
+
+    # A different digest for the same tag never mixes with these rows.
+    other = history.open_attempt(_args(digest="sha256:other", **common))
+    assert other != rec and json.loads((tmp_path / "resume.json").read_text()) == {}
+
+
+def test_a_batch_counts_against_the_daily_limit_and_the_schedule_resumes_after_24_h(tmp_path):
+    _record(tmp_path, "a.json", "2026-12-15T07:00:00+00:00", tag="v2.0.0", verdict="partial",
+            last_batch_at="2026-12-16T07:30:00+00:00")
+    _record(tmp_path, "done.json", "2026-12-10T07:00:00+00:00", tag="v1.9.0", verdict="pass")
+    at = dt.datetime(2026, 12, 17, 7, 0, tzinfo=dt.timezone.utc)   # 23.5 h after the last batch
+    assert [a["file"] for a in quota_check.recent_attempts(tmp_path, at)] == ["a.json"]
+    assert history.due(tmp_path, at) is None
+    later = at + dt.timedelta(hours=1)
+    assert quota_check.recent_attempts(tmp_path, later) == []
+    assert history.due(tmp_path, later) == "v2.0.0"
+    assert history.due(tmp_path, dt.datetime(2026, 12, 23, tzinfo=dt.timezone.utc)) is None  # abandoned after 7 days
+
+
+def test_history_page_shows_an_eval_in_progress():
+    import sys
+    sys.path.insert(0, str(ROOT / "deploy" / "pages"))
+    import build_site
+
+    label, _ = build_site.outcome({"verdict": "partial", "batches": [{}], "completed": 7, "queries": 15})
+    assert label == "eval in progress (7/15 queries)"
+
+
+def test_groq_meter_counts_every_sdk_request_including_retries(monkeypatch):
+    import httpx
+    import openai
+
+    monkeypatch.setattr(httpx.Client, "send", httpx.Client.send)          # restored after the test
+    monkeypatch.setattr(httpx.AsyncClient, "send", httpx.AsyncClient.send)
+    calls = []
+
+    def groq(request):
+        calls.append(request.url.path)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"retry-after": "0", "x-ratelimit-remaining-requests": "61"},
+                                  json={"error": {"message": "rate limited"}})
+        return httpx.Response(200, headers={"x-ratelimit-remaining-requests": "60",
+                                            "x-ratelimit-remaining-tokens": "7000"},
+                              json={"id": "x", "object": "chat.completion", "created": 0, "model": "m",
+                                    "choices": [{"index": 0, "finish_reason": "stop",
+                                                 "message": {"role": "assistant", "content": "OK"}}]})
+
+    meter = real_gate.GroqMeter("api.groq.com", rpm=100, requests_left=62)
+    meter.install()
+    client = openai.OpenAI(base_url="https://api.groq.com/openai/v1", api_key="test", max_retries=2,
+                           http_client=httpx.Client(transport=httpx.MockTransport(groq)))
+    out = client.chat.completions.create(model="m", messages=[{"role": "user", "content": "hi"}])
+    assert out.choices[0].message.content == "OK"
+    assert len(calls) == 2 and meter.requests == 2 and meter.rate_limited == 1 and meter.requests_left == 60
+    assert not meter.daily_exhausted
