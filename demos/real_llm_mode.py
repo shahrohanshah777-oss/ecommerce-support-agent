@@ -1,6 +1,6 @@
 """Real-LLM mode - the full pipeline and the 15-query evaluation on a real model.
 
-NOT part of the graded MOCK_LLM evidence (run_all_demos.py never runs it). It
+NOT part of the committed MOCK_LLM evidence (run_all_demos.py never runs it). It
 forces MOCK_LLM=false, so all four LLM call sites use config.LLM_MODEL at
 config.LLM_BASE_URL: grounded generation, the CrewAI crew (real tool calling),
 the Autogen review team and the LLM judge. Guardrails, memory, governance and

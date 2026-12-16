@@ -1,5 +1,5 @@
 # Runtime dependencies of the DEPLOYED image (deploy/Dockerfile). requirements.txt stays
-# the source of truth for development, tests and the graded demos, and is not edited.
+# the source of truth for development, tests and the original demos, and is not edited.
 #
 # Same pins as requirements.txt, except:
 #   - sentence-transformers is left out: it pulls in torch (+411 MiB RSS at import,

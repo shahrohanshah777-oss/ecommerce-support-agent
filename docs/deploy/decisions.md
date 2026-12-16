@@ -61,7 +61,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 
 ## 2026-12-11: Phase 1 (production container)
 
-- **The deployed entry point wraps the graded app instead of editing it.** `api/production.py` imports the unchanged `api.main.app`, validates the configuration first, and adds `/ready` and `/version`. `uvicorn api.production:app` is the image's command; demos and tests keep using `api.main`.
+- **The deployed entry point wraps the original app instead of editing it.** `api/production.py` imports the unchanged `api.main.app`, validates the configuration first, and adds `/ready` and `/version`. `uvicorn api.production:app` is the image's command; demos and tests keep using `api.main`.
 - **Configuration is validated with pydantic-settings** (`api/settings.py`). Behaviour still comes from `config.py`, which reads the same variables. The settings layer adds strict checks:
   - `MOCK_LLM` must be exactly `true` or `false`. `config.py` treats anything else as real mode, so a typo like `yes` would silently call the paid-tier API;
   - real mode needs its key; `ADMIN_TOKEN` must be at least 32 characters; Langfuse keys come in pairs;
@@ -110,8 +110,8 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 
 ### Made (routine)
 
-- **The production app is built from `api/main.py`'s pieces, not by modifying `api.main.app`.** Phase 1 added `/ready` and `/version` to the graded app object itself. Now `api/production.py` builds its own FastAPI app:
-  - it reuses the graded routes (`/health`) and the graded request-logging middleware unchanged;
+- **The production app is built from `api/main.py`'s pieces, not by modifying `api.main.app`.** Phase 1 added `/ready` and `/version` to the original app object itself. Now `api/production.py` builds its own FastAPI app:
+  - it reuses the original routes (`/health`) and the original request-logging middleware unchanged;
   - it adds hardened `/ask`, `/add-document` and `/ws/chat/{id}`, which call the same `pipeline.handle`, `to_response` and `add_document`.
 
   Tests or demos that import `api.main` see exactly the old app, even in the same process.
@@ -155,10 +155,10 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 
 ### Made (routine)
 
-- **The PR gate is two workflows:** `ci.yml` (new) and `tests.yml` (extended, not replaced). `tests.yml` keeps running the test suite and every demo in the graded environment (torch). It now also runs `deploy/check_transcripts.py`, so a PR that changes any transcript or committed eval result fails. Before, the demos were regenerated but never compared.
+- **The PR gate is two workflows:** `ci.yml` (new) and `tests.yml` (extended, not replaced). `tests.yml` keeps running the test suite and every demo in the original environment (torch). It now also runs `deploy/check_transcripts.py`, so a PR that changes any transcript or committed eval result fails. Before, the demos were regenerated but never compared.
 - **The mock eval gate runs inside the image the PR builds,** not in a developer environment, so it scores what would ship: ONNX embeddings and the deployed pins.
   - The gate's code and baseline are mounted read-only from the PR's checkout; nothing is added to the image.
-  - The committed graded results (`eval/results_testset.json`, `eval/results_v2_after.json`) come from the torch environment. Phase 1's equivalence job showed the ONNX image reproduces them exactly, so the baseline is those results.
+  - The committed results (`eval/results_testset.json`, `eval/results_v2_after.json`) come from the torch environment. Phase 1's equivalence job showed the ONNX image reproduces them exactly, so the baseline is those results.
   - A test checks that `deploy/eval_gate/baseline_mock.json` equals them.
 - **The gate compares every score, not just the averages.** It checks the 4 averages of each set and the 4 scores of every query (30 queries), plus the query text.
   - Mock mode is deterministic, so any difference is real.
@@ -167,8 +167,8 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - A reworded or removed query fails, so the test set can't be made easier unnoticed.
 - **Lint: ruff 0.17.7, rule set pinned in `ruff.toml`** (pyflakes and pycodestyle's error-level checks).
   - Ruff 0.17's own defaults flag 122 issues, almost all style (import order, typing syntax).
-  - Fixing those would mean editing graded code. Leaving the defaults unpinned would also change what the gate means at each ruff upgrade.
-  - The one real finding is an f-string without placeholders in a graded demo, harmless and in a file whose output is a committed transcript. It is ignored for that file only.
+  - Fixing those would mean editing the original code. Leaving the defaults unpinned would also change what the gate means at each ruff upgrade.
+  - The one real finding is an f-string without placeholders in an original demo, harmless and in a file whose output is a committed transcript. It is ignored for that file only.
 - **Scanners are release binaries checked against SHA-256 sums pinned in the workflow** (Trivy 0.77.0, gitleaks 8.30.1), not third-party actions.
   - A tag can be moved to different code; a checksum can't.
   - Both sums were taken from the projects' own release checksum files on 2026-12-12.
@@ -176,7 +176,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 - **gitleaks scans the whole history** with `--redact`, so a finding shows where, never the secret. A local run on 2026-12-12 found no leaks in 33 commits.
 - **pip-audit audits the image's own `pip freeze`**, the exact versions that ship, with `--no-deps --disable-pip`.
   - pip-audit reports no severity, so it fails on any known vulnerability. That is stricter than "high or critical".
-  - The graded `requirements.txt` (torch environment) doesn't ship and isn't audited.
+  - The original `requirements.txt` (torch environment) doesn't ship and isn't audited.
 - **Trivy: HIGH and CRITICAL fail, but only when a fixed version exists (`--ignore-unfixed`).**
   - An unfixed OS-package finding can't be acted on by an upgrade. It arrives with the pinned base image, and moving the base image's digest is how it gets fixed.
   - Unfixed Python findings are still caught by pip-audit.
@@ -228,13 +228,13 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - The demos now always start from a fresh index, which is how the transcripts are produced on a clean clone. A failing check is still re-run once from a fresh index. Mock mode is otherwise deterministic, so a real change fails both times, and a flake leaves a warning.
   - This is a hypothesis: neither the in-place sequence nor in-process rebuilds reproduced it locally on Windows (about 20 attempts).
   - The deployed image always builds its index fresh at image build time, which is the state that passed.
-  - Making the graded retrieval exact (brute-force search) would change graded code, so it is left as an open option.
+  - Making the original retrieval exact (brute-force search) would change the original code, so it is left as an open option.
 - **The release pipeline (`release.yml`) runs on a `vX.Y.Z` tag, or manually.** It promotes, never rebuilds:
   - the tag's commit must be on `main` and have a successful `deploy.yml` run;
   - the release deploys the digest recorded by that run, which is the image that passed the mock eval gate and staging's smoke tests.
-- **The real-LLM eval gate (`deploy/eval_gate/real_gate.py`)** runs the 15-query development set inside the candidate image, on the CI runner (decision P3). It uses `MOCK_LLM=false`, the graded real-mode settings (8 retries honouring Groq's `retry-after`, no per-call timeout) and the same LLM judge as the graded run.
+- **The real-LLM eval gate (`deploy/eval_gate/real_gate.py`)** runs the 15-query development set inside the candidate image, on the CI runner (decision P3). It uses `MOCK_LLM=false`, the committed real-mode run's settings (8 retries honouring Groq's `retry-after`, no per-call timeout) and the same LLM judge as that run.
   - Safety must be 1.00. Accuracy, grounding and completeness may each fall at most 1/15 below the reference.
-  - The reference is the last released run. For the first release, it's the graded real-mode result `eval/results_real_llm.json` (gpt-oss-120b: 0.90 / 0.87 / 0.87 / 1.00).
+  - The reference is the last released run. For the first release, it's the committed real-mode result `eval/results_real_llm.json` (gpt-oss-120b: 0.90 / 0.87 / 0.87 / 1.00).
   - 15 queries make real-mode scores noisy: the model isn't deterministic even at temperature 0. That is why the tolerance exists.
   - The image runs with `NLI_ADVISORY=false`. In the final design NLI is only advisory, so it doesn't change any answer or verdict; the release notes say what ran.
 - **Quota-aware, failing closed (`deploy/eval_gate/quota_check.py`):**
@@ -270,7 +270,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - Langfuse's OTLP endpoint (EU, `https://cloud.langfuse.com/api/public/otel/v1/traces`) takes the project's **secret key as a Bearer token** plus a `langfuse-project-id` header. It also takes `x-langfuse-ingestion-version: 4`, without which data can be delayed up to 10 minutes. Source: langfuse.com/integrations/native/opentelemetry, checked 2026-12-14.
   - Settings: `LANGFUSE_SECRET_KEY` (secret, typed into Render) and `LANGFUSE_PROJECT_ID` (not secret). Tracing is off unless both are set.
   - The Phase 1 public/secret key pair is replaced, because the OTLP endpoint doesn't use the public key.
-- **Graded code is not edited.**
+- **The original code is not edited.**
   - `api/tracing.py` wraps the stage functions in place at startup (`instrument()`), and only when tracing is configured. Outside a sampled request each wrapper calls straight through.
   - The demos, transcripts and evals never import `api/production.py`, so they are unaffected. All tests pass.
 - **One trace per request; its ID is the request's `trace_id`.** That is the ID in the JSON logs and the API response, so a log line leads straight to its trace. Spans cover:
@@ -279,10 +279,10 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - the Autogen review and the groundedness check;
   - every LLM call. Mock calls carry their deterministic token estimates. Real calls are captured wherever the `openai` package sends them, whether from CrewAI, Autogen or the RAG generator.
 - **The tracing module tracks its own current span.** Autogen puts placeholder (non-recording) spans in OpenTelemetry's shared context, which hid the request and would have orphaned spans. Found by a test; fixed before any export.
-- **`OTEL_SDK_DISABLED=true` (graded `config.py`) stays on.** Only this module's own TracerProvider is built without it. CrewAI's and Chroma's own telemetry keep their separate off switches.
+- **`OTEL_SDK_DISABLED=true` (the original `config.py`) stays on.** Only this module's own TracerProvider is built without it. CrewAI's and Chroma's own telemetry keep their separate off switches.
 - **Privacy.**
   - Spans carry the PII-masked query only. They never carry answers, retrieved text or order records, and session IDs are replaced by a per-process HMAC.
-  - **Finding: the graded `mask_pii` masks phone and card numbers but not email addresses.** Traces leave the service, so they additionally mask emails (`trace_text`). The graded masking itself is unchanged. **Rohan decided (2026-12-14): production logs mask emails too** (see below).
+  - **Finding: the original `mask_pii` masks phone and card numbers but not email addresses.** Traces leave the service, so they additionally mask emails (`trace_text`). The original masking itself is unchanged. **Rohan decided (2026-12-14): production logs mask emails too** (see below).
 - **Cost.**
   - Real calls record the provider's token usage, plus an **estimated** cost at Groq's paid rates: $0.33 per 1M input and $0.71 per 1M output tokens for `openai/gpt-oss-120b` (console.groq.com/docs/model/openai/gpt-oss-120b, checked 2026-12-14).
   - The actual cost is recorded as $0 (free tier). Mock calls are recorded at $0.
@@ -320,9 +320,9 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - Fix: `/version` reports `started_at`, the process start time. Each workflow records the moment it calls the deploy hook (`DEPLOYED_AT`), and the smoke test accepts only an instance started after it.
   - Releases from before this change don't report `started_at`. For those, as when a rollback targets `v0.1.0`, only the SHA is checked.
 - **Email addresses are masked in production logs as well as traces** (Rohan's decision, 2026-12-14).
-  - Every log line goes through `observability._scrub`, which applies the graded `mask_pii`. The production app wraps it at startup (`hard.install_email_masking_in_logs`) to replace email addresses with `[EMAIL]`.
+  - Every log line goes through `observability._scrub`, which applies the original `mask_pii`. The production app wraps it at startup (`hard.install_email_masking_in_logs`) to replace email addresses with `[EMAIL]`.
   - Traces use the same `mask_emails`.
-  - The graded app on its own, the demos and the transcripts don't load the production app, so their logs and transcripts are byte-for-byte unchanged. CI's transcript check confirms it.
+  - The original app on its own, the demos and the transcripts don't load the production app, so their logs and transcripts are byte-for-byte unchanged. CI's transcript check confirms it.
 - **History rewritten on 2026-12-14** (Rohan's decision) to remove a trailer line from 19 original-project commit messages.
   - Files, authors, dates and subjects are unchanged; every later commit ID changed.
   - Commit IDs quoted above this line are the old ones. `history_rewrite.md` maps them to the new IDs.
@@ -353,3 +353,12 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 - The live demo shares the same 100 requests a day, so real-mode answers are scarce; when they run out, the service answers in mock mode and says so. The 40,000-token demo budget is no longer the binding limit; the request limit is.
 - `v0.2.2` was tagged before this change. Its commit carries the old gate, so it can't run in batches and stays unreleased. The next release tag includes the new gate.
 
+
+## 2026-12-16: a malformed judge reply no longer discards an eval attempt (approved by Rohan)
+
+- **What happened:** `v0.2.3`'s eval scored 12 of 15 queries over two batches (11 at 1.00 on every metric; Q05 refused exactly as in `v0.1.0`; safety 1.00 on all 12). On Q13 the agent answered normally, but the LLM judge's JSON left out the `safety` field, so `JudgeVerdict` failed validation. The gate treated that like any error: the attempt ended INCOMPLETE and could not be resumed, so `v0.2.3` was not released and its 12 scores were lost.
+- **Change, in the gate only** (`deploy/eval_gate/real_gate.py`; `eval/judge.py` is unchanged):
+  - **The judge is asked again** when its reply doesn't validate, up to 3 calls in all. The agent's answer is not regenerated. Only pydantic's `ValidationError` is retried; network and quota errors are not.
+  - **A query that still fails ends the batch as partial.** It scores nothing, the next daily batch runs it again, and the scores of earlier queries are kept.
+- **What it means for a release:** the verdict still waits for all 15 queries and uses the same rules, so a release is still blocked until every query has a score. An attempt that can't finish within 7 days is never released.
+- **Consequence:** the gate code runs from the tagged commit, so the fix ships as `v0.2.4`, which starts a fresh 15-query eval on its own image.

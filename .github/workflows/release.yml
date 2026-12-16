@@ -182,7 +182,7 @@ jobs:
           ref: eval-history
           path: ledger
 
-      - name: Reference scores (last released run, else the graded real-mode run)
+      - name: Reference scores (last released run, else the committed real-mode run)
         run: |
           mkdir -p out && chmod 777 out
           python3 deploy/eval_gate/history.py reference --dir ledger/deploy/eval_gate/history \
@@ -210,7 +210,7 @@ jobs:
         run: |
           ref="${{ needs.candidate.outputs.image }}@${{ needs.candidate.outputs.digest }}"
           docker pull "$ref"
-          # Graded real-mode settings: 8 retries honouring Groq's retry-after (8,000 tokens/minute
+          # Same real-mode settings as the committed run: 8 retries honouring Groq's retry-after (8,000 tokens/minute
           # makes 429s routine), no per-call timeout. The key is passed by name, never on the line.
           # The gate paces itself to Groq's per-minute limits and stops while today's reserve
           # for the live demo is intact (exit 3 = partial: the next batch resumes).

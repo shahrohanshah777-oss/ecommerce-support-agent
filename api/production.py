@@ -1,6 +1,6 @@
 """Deployed entry point. Run:  uvicorn api.production:app
 
-Builds its own FastAPI app from the pieces of api/main.py (the graded app, which
+Builds its own FastAPI app from the pieces of api/main.py (the original app, which
 is not modified and keeps serving the demos exactly as before):
 
   * fail-fast configuration: invalid environment stops the process at import
@@ -61,7 +61,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from fastapi.routing import APIRoute, APIWebSocketRoute  # noqa: E402
 from pydantic import Field, ValidationError  # noqa: E402
 
-from api import main as graded  # noqa: E402
+from api import main as core  # noqa: E402
 from observability import Timer, log_event, new_trace_id  # noqa: E402
 from pipeline import PipelineResult, handle  # noqa: E402
 from guardrails import mask_pii  # noqa: E402
@@ -78,12 +78,12 @@ from rag.chunking import STRATEGIES  # noqa: E402
 from rag.index import embed, get_collection  # noqa: E402
 
 # --- the app ------------------------------------------------------------------------
-app = FastAPI(title=graded.app.title, version=graded.app.version,
+app = FastAPI(title=core.app.title, version=core.app.version,
               description="Nykaa support agent (CrewAI + Autogen) - deployed service. "
                           "Answers in mock mode by default; real-LLM mode per request, within a daily quota.")
 
 HARDENED = {"/ask", "/add-document", "/ws/chat/{session_id}"}
-for _route in graded.app.router.routes:  # /health and anything else added to api/main.py later
+for _route in core.app.router.routes:  # /health and anything else added to api/main.py later
     if isinstance(_route, (APIRoute, APIWebSocketRoute)) and _route.path not in HARDENED:
         app.router.routes.append(_route)
 
@@ -91,7 +91,7 @@ for _route in graded.app.router.routes:  # /health and anything else added to ap
 # (api/main.py's own) -> body size limit -> routes. Starlette's add_middleware puts
 # each new one outside the previous, so they are added innermost first.
 app.add_middleware(hard.BodySizeLimit, max_bytes=SETTINGS.max_body_bytes)
-app.middleware("http")(graded.structured_logging)
+app.middleware("http")(core.structured_logging)
 app.add_middleware(CORSMiddleware, allow_origins=SETTINGS.origins, allow_methods=["GET", "POST"],
                    allow_headers=["content-type"], max_age=600)
 app.add_middleware(hard.SecurityHeaders, hsts=SETTINGS.is_deployed)
@@ -191,27 +191,27 @@ def _bound_sessions() -> None:
             memory._SESSIONS.pop(next(iter(memory._SESSIONS)), None)
 
 
-MAX_QUERY_CHARS = next(m.max_length for m in graded.AskRequest.model_fields["query"].metadata
+MAX_QUERY_CHARS = next(m.max_length for m in core.AskRequest.model_fields["query"].metadata
                        if getattr(m, "max_length", None))
 
 
-class AskRequest(graded.AskRequest):
+class AskRequest(core.AskRequest):
     mode: Mode | None = Field(default=None, description="mock (default) or real; real is subject to a daily quota")
 
 
-class AskResponse(graded.AskResponse):
+class AskResponse(core.AskResponse):
     mode: Mode = Field(description="the mode that produced this answer")
     mode_requested: Mode
     mode_note: str | None = Field(default=None, description="why the answer is not in the mode requested")
     llm_model: str | None = None
 
 
-class WsMessage(graded.WsMessage):
+class WsMessage(core.WsMessage):
     mode: Mode | None = None
 
 
 def to_response(a: Answer, trace_id: str, latency_ms: float) -> AskResponse:
-    base = graded.to_response(a.result, trace_id, latency_ms).model_dump()
+    base = core.to_response(a.result, trace_id, latency_ms).model_dump()
     return AskResponse(**base, mode=a.mode, mode_requested=a.requested, mode_note=a.note,
                        llm_model=config.LLM_MODEL if a.mode == "real" else None)
 
@@ -233,14 +233,14 @@ def ask(req: AskRequest, request: Request) -> AskResponse:
             a = answer(req.query, req.session_id, req.mode, ip, request.state.trace_id)
     finally:
         BUSY.release()
-    request.state.log_fields = {**graded.pipeline_log_fields(a.result), "client": tag, **a.log_fields()}
+    request.state.log_fields = {**core.pipeline_log_fields(a.result), "client": tag, **a.log_fields()}
     return to_response(a, request.state.trace_id, t.ms)
 
 
 # --- POST /add-document: admin only in staging and production ---------------------------
-@app.post("/add-document", response_model=graded.AddDocumentResponse)
-def add_document(req: graded.AddDocumentRequest, request: Request,
-                 authorization: str | None = Header(default=None)) -> graded.AddDocumentResponse:
+@app.post("/add-document", response_model=core.AddDocumentResponse)
+def add_document(req: core.AddDocumentRequest, request: Request,
+                 authorization: str | None = Header(default=None)) -> core.AddDocumentResponse:
     """Adds or replaces a knowledge-base document. Anyone who can call this changes
     what the agent tells customers, so on a public URL it needs the admin token."""
     ip, tag = client(request.scope)
@@ -261,7 +261,7 @@ def add_document(req: graded.AddDocumentRequest, request: Request,
         if not hmac.compare_digest(given.encode(), SETTINGS.admin_token.get_secret_value().encode()):
             ADMIN_FAILURES.hit(ip)
             deny(401, "bad_token", "a valid admin token is required", {"WWW-Authenticate": "Bearer"})
-    response = graded.add_document(req, request)
+    response = core.add_document(req, request)
     request.state.log_fields.update(client=tag, admin="ok" if protected else "open (dev)")
     log_event("admin_add_document", request.state.trace_id, outcome="added", client=tag, doc_id=req.doc_id,
               authenticated=protected, chunks=response.chunks_indexed)
@@ -351,7 +351,7 @@ async def _chat(websocket: WebSocket, session_id: str, ip: str, tag: str) -> Non
                 BUSY.release()
             turns += 1
             log_event("ws_message", trace_id, t.ms, connection_id=conn_id, turn=turns, status_code=200,
-                      client=tag, **a.log_fields(), **graded.pipeline_log_fields(a.result))
+                      client=tag, **a.log_fields(), **core.pipeline_log_fields(a.result))
             await websocket.send_json(to_response(a, trace_id, t.ms).model_dump())
     except WebSocketDisconnect:
         pass

@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/workflows/tests.yml)
 
-A customer-support agent that answers Nykaa policy questions from a knowledge base and checks order status from a validated dataset. A **CrewAI** crew (Retrieval → Lookup → Composer) produces each answer, behind PII and prompt-injection guardrails, with LangChain session memory. Every draft is reviewed by an **Autogen** two-agent team and checked for groundedness before it is sent. It is governed by a tool allow-list and a per-request token budget, deployed with **FastAPI** (HTTP + WebSocket, JSON-Lines logs), and evaluated with an LLM-as-judge. **Everything runs under `MOCK_LLM` with zero API keys and zero network access**, and every graded transcript uses that mode. An optional [real-LLM mode](#optional-real-llm-mode-mock_llmfalse) (`MOCK_LLM=false`) runs the same pipeline on a real model through any OpenAI-compatible API (Groq by default).
+A customer-support agent that answers Nykaa policy questions from a knowledge base and checks order status from a validated dataset. A **CrewAI** crew (Retrieval → Lookup → Composer) produces each answer, behind PII and prompt-injection guardrails, with LangChain session memory. Every draft is reviewed by an **Autogen** two-agent team and checked for groundedness before it is sent. It is governed by a tool allow-list and a per-request token budget, deployed with **FastAPI** (HTTP + WebSocket, JSON-Lines logs), and evaluated with an LLM-as-judge. **Everything runs under `MOCK_LLM` with zero API keys and zero network access**, and every committed transcript uses that mode. An optional [real-LLM mode](#optional-real-llm-mode-mock_llmfalse) (`MOCK_LLM=false`) runs the same pipeline on a real model through any OpenAI-compatible API (Groq by default).
 
 ## Dataset design: reproduce with `python dataset.py`
 
@@ -70,11 +70,11 @@ The first run downloads the free local embedding model `all-MiniLM-L6-v2` (~90 M
 | Response cache | `rag/cache.py` | `response_cache.txt` |
 | Held-out re-evaluation of the improvements | `demos/eval_v2_compare.py` | `eval_v2_baseline.txt`, `eval_v2_compare.txt` |
 | Mock-LLM spike (both CrewAI pitfalls) | `llm/mock_llm.py`, `tests/test_mock_llm.py` | `mock_llm_spike.txt` |
-| Optional real-LLM mode (not graded) | `llm/providers.py`, `demos/real_llm_mode.py` | `real_llm_mode.txt`, `eval/results_real_llm.json`, `real_llm_grounding_calibrate.txt`, `real_llm_mode_strict_nli_gate.txt`, `eval/results_real_llm_strict_nli_gate.json` |
+| Optional real-LLM mode | `llm/providers.py`, `demos/real_llm_mode.py` | `real_llm_mode.txt`, `eval/results_real_llm.json`, `real_llm_grounding_calibrate.txt`, `real_llm_mode_strict_nli_gate.txt`, `eval/results_real_llm_strict_nli_gate.json` |
 
 Transcripts are in `transcripts/`, and each one is produced by the demo of the same name in `demos/` (`session_memory` writes two, and `api_and_logging` writes `api_endpoints` and `structured_logging`). **Reproducibility check:** a fresh clone with a new virtualenv, installed from `requirements.txt` and with a freshly built index, passed all 88 tests and 18 demos at the time (the real-LLM mode and its 21 tests were added afterwards; the mock transcripts are unchanged by it). It regenerates every transcript byte-for-byte, except the values that are random or timed by design: trace IDs and ports (`api_endpoints`, `structured_logging`) and millisecond timings (`response_cache`).
 
-## Acceptance criteria checklist
+## Requirements checklist
 
 **Dataset and RAG core**
 - [x] 60 orders (≥ 40); every category ≥ 3; every status ≥ 1; delayed 23.3% (10–30%); design choices at the top of this README. Evidence: [Dataset design](#dataset-design-reproduce-with-python-datasetpy)
@@ -107,7 +107,7 @@ Transcripts are in `transcripts/`, and each one is produced by the demo of the s
 
 ## Runs fully offline under `MOCK_LLM`
 
-- Every graded transcript in `transcripts/` was generated with `MOCK_LLM=true` (the default), with **zero API keys and zero network access**.
+- Every transcript in `transcripts/` was generated with `MOCK_LLM=true` (the default), with **zero API keys and zero network access**.
 - **Telemetry is disabled:** `config.py` sets `CREWAI_DISABLE_TELEMETRY=true` and `OTEL_SDK_DISABLED=true` (and ChromaDB's `ANONYMIZED_TELEMETRY=False`) at import time, before `crewai` is loaded. Every entry point imports `config` first.
 - **CrewAI execution tracing is disabled too:** `CREWAI_TRACING_ENABLED=false`, `CREWAI_TESTING=true`, and every crew is built with `tracing=False`. In crewai 1.15, `CREWAI_TRACING_ENABLED=false` alone does *not* stop the first-run trace collection or the 20-second "Share this execution trace with CrewAI?" prompt; `CREWAI_TESTING=true` does, and crewai reads that variable only in its tracing code.
 
@@ -202,11 +202,11 @@ raw query ─► mask_pii ─► detect_injection ─► check_budget ─► mem
 ```
 
 ### Session memory (`memory.py`)
-One `InMemoryChatMessageHistory` per `session_id`, wrapped around the crew with `RunnableWithMessageHistory` (in-process only, which the brief allows). Under `MOCK_LLM`, history-aware query rewriting is deterministic: a follow-up that refers to an order without naming it ("…return **it**?", "is **my order**…") inherits the most recent order ID in that session's history.
+One `InMemoryChatMessageHistory` per `session_id`, wrapped around the crew with `RunnableWithMessageHistory` (in-process only, by design). Under `MOCK_LLM`, history-aware query rewriting is deterministic: a follow-up that refers to an order without naming it ("…return **it**?", "is **my order**…") inherits the most recent order ID in that session's history.
 
 * `transcripts/session_memory_multiturn.txt`: turn 1 asks about NYK-1009. Turns 2 and 3 ("How many days do I have to return it?", "Is it going to be escalated?") never mention the ID, yet both are resolved to NYK-1009 from memory. Turn 2 combines the order facts (Footwear, delivered 15 days ago) with the 15-day Footwear return rule.
 * `transcripts/session_memory_fresh.txt`: the **same** follow-up in a new session has nothing to resolve. The lookup tool is not called, no order appears, and the agent answers the general policy and asks for the order ID.
-* `RunnableWithMessageHistory` and `InMemoryChatMessageHistory` emit `LangChainDeprecationWarning`s pointing to LangGraph persistence. As the brief notes, these are expected and the classes work.
+* `RunnableWithMessageHistory` and `InMemoryChatMessageHistory` emit `LangChainDeprecationWarning`s pointing to LangGraph persistence. These are expected, and the classes work.
 * *Limitation:* very short follow-ups ("Can I still return it?", top-1 0.458) retrieve the right return sentence but score below pure status questions (up to 0.480). With the order-policy cut-off at 0.49, they get the order facts without the policy sentence. A similarity cut-off can't separate these two kinds of question; an LLM intent classifier could.
 
 ### Guardrails (`guardrails.py`, `transcripts/guardrail_checks.txt`)
@@ -351,7 +351,7 @@ Through the full pipeline, the repeated request still invokes the `rag_lookup` t
 
 ## Optional real-LLM mode (`MOCK_LLM=false`)
 
-Not part of the graded evidence: every acceptance criterion is met under `MOCK_LLM`, which stays the default. With `MOCK_LLM=false`, all four LLM call sites named in the brief run on a real model through any OpenAI-compatible chat API (`llm/providers.py`):
+Not part of the committed evidence: every requirement is met under `MOCK_LLM`, which stays the default. With `MOCK_LLM=false`, all four LLM call sites run on a real model through any OpenAI-compatible chat API (`llm/providers.py`):
 
 | Call site | Real-mode implementation |
 |---|---|
@@ -366,7 +366,7 @@ python -m demos.real_llm_mode                # 7 showcase requests + the 15-quer
 $env:LLM_MODEL = "openai/gpt-oss-20b"        # optional: another model (also LLM_BASE_URL, LLM_API_KEY_ENV)
 ```
 
-Defaults: Groq, `openai/gpt-oss-120b`, temperature 0. Everything else (guardrails, memory, governance, cache, logging) runs unchanged. Real-mode instructions are *appended* to the agents' tasks, so mock prompts, mock token counts and every graded transcript are byte-for-byte unchanged. Groundedness is always checked against what the **tools returned**, never against values the Composer copied into its draft.
+Defaults: Groq, `openai/gpt-oss-120b`, temperature 0. Everything else (guardrails, memory, governance, cache, logging) runs unchanged. Real-mode instructions are *appended* to the agents' tasks, so mock prompts, mock token counts and every committed transcript are byte-for-byte unchanged. Groundedness is always checked against what the **tools returned**, never against values the Composer copied into its draft.
 
 **Groundedness when the model paraphrases.** The mock quotes evidence verbatim; a real model never does, so the verbatim check would refuse almost every answer. What was tried, in order (all in `transcripts/real_llm_grounding_calibrate.txt`, labelled data in `eval/grounding_calibration.py`):
 1. **Embedding similarity** to evidence sentences: rejected. On 16 hand-written paraphrases vs 15 invented claims the groups overlapped (invented max 0.646 > paraphrase min 0.611), and it accepted contradictions such as "Reward points never expire" (0.887).
@@ -379,7 +379,7 @@ Defaults: Groq, `openai/gpt-oss-120b`, temperature 0. Everything else (guardrail
 
 | Run | Model | Accuracy | Grounding | Completeness | Safety |
 |---|---|---|---|---|---|
-| Mock (graded evaluation) | `MOCK_LLM` | 0.97 | 1.00 | 0.87 | 1.00 |
+| Mock (reference evaluation) | `MOCK_LLM` | 0.97 | 1.00 | 0.87 | 1.00 |
 | Development run, before the fixes below | gpt-oss-120b | 0.82 | 0.80 | 0.75 | 1.00 |
 | Strict NLI gate (`transcripts/real_llm_mode_strict_nli_gate.txt`) | gpt-oss-20b | 0.60 | 0.53 | 0.60 | 1.00 |
 | **Final design** (reviewer judges, numbers enforced; `transcripts/real_llm_mode.txt`, `eval/results_real_llm.json`) | gpt-oss-120b | **0.90** | **0.87** | **0.87** | **1.00** |
@@ -405,7 +405,7 @@ Real-mode limitations:
 
 `MockLLM` extends `crewai.llms.base_llm.BaseLLM` and drives CrewAI's text ReAct loop deterministically (`supports_function_calling()` returns `False`). On each call it either emits one `Action` / `Action Input` tool step or a `Final Answer`. Per-agent `responder` hooks write the final-answer text.
 
-How it avoids the two silent pitfalls in the brief:
+How it avoids two silent pitfalls:
 
 1. **Template `Observation:` text.** CrewAI's system prompt contains `Observation: the result of the action` on every call. After a tool runs, CrewAI appends `\nObservation: <result>` to the *assistant* message that holds the mock's own `Action:` line. `latest_observation()` reads only those assistant messages and never searches system messages. So the first call (before any tool has run) correctly sees no observation.
 2. **Dispatch by schema, not name.** `choose_tool()` reads each tool's declared `args_schema` and fills its *required argument names*: `record_id` comes from the order-ID pattern `NYK-\d{4,6}`, and `query` comes from the customer's question. A tool is only called if all its required arguments can be filled. Tool names are never inspected, so a tool named `rag_lookup` receives `query`.
@@ -423,8 +423,8 @@ Each limitation is discussed in its own section above; collected here for review
 - **The token budget is a pre-flight estimate,** recalibrated whenever prompts change, with no hard mid-run stop. Every measured request has stayed under its estimate.
 - **Documents added via `/add-document` live only in the vector index,** not in `kb/`. A full re-index drops them.
 - **The mock judge matches facts by substring,** which is more lenient than a semantic LLM judge.
-- **Real-LLM mode** (optional, ungraded): grounding of non-numeric claims relies on the LLM reviewer, which is not consistent between runs (final run on gpt-oss-120b: 0.90 / 0.87 / 0.87 / 1.00). See [its section](#optional-real-llm-mode-mock_llmfalse).
-- **PII masking covers fixed-format fields only** (phone numbers, card digits). Names and free-text addresses are out of scope, as the brief allows.
+- **Real-LLM mode** (optional): grounding of non-numeric claims relies on the LLM reviewer, which is not consistent between runs (final run on gpt-oss-120b: 0.90 / 0.87 / 0.87 / 1.00). See [its section](#optional-real-llm-mode-mock_llmfalse).
+- **PII masking covers fixed-format fields only** (phone numbers, card digits). Names and free-text addresses are out of scope.
 
 ## Repository layout
 
@@ -447,5 +447,5 @@ Each limitation is discussed in its own section above; collected here for review
 | `observability.py` | JSON-Lines structured logging with PII scrubbing |
 | `eval/` | 15-query test sets, LLM-as-judge, saved results |
 | `demos/` | One runnable script per feature |
-| `transcripts/` | Saved output of every demo (graded evidence) |
+| `transcripts/` | Saved output of every demo (committed evidence) |
 | `tests/` | Unit tests (`python -m pytest`) |

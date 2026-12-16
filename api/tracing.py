@@ -15,7 +15,7 @@ How it works, in four parts:
 
 3. **A span per pipeline stage.** `instrument()` wraps the stage functions in place
    (pipeline, memory, crew agents and tools, retrieval, Autogen review, groundedness
-   check, every LLM call) instead of editing the graded modules. A wrapper does work
+   check, every LLM call) instead of editing the original modules. A wrapper does work
    only inside a sampled request; otherwise it calls straight through.
 
 4. **Privacy and the free plan.** Spans carry the PII-masked query only, never
@@ -44,7 +44,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
 def trace_text(masked: str) -> str:
-    """The graded mask_pii covers phone and card numbers only; traces leave this process,
+    """The original mask_pii covers phone and card numbers only; traces leave this process,
     so email addresses are masked too (api/hardening.py mask_emails)."""
     from api.hardening import mask_emails
 

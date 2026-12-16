@@ -6,7 +6,7 @@ non-litellm models). Each call it decides between:
   * emitting one tool call   ->  Thought / Action / Action Input
   * emitting the final answer ->  Thought / Final Answer
 
-The two pitfalls called out in the brief are handled explicitly:
+Two silent pitfalls are handled explicitly:
 
 1. **Template "Observation:" text.** CrewAI's system prompt literally contains
    "Observation: the result of the action" on every call. Tool results are only

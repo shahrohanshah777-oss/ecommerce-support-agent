@@ -24,7 +24,7 @@ Render dashboard → **New → Web Service → Existing image**.
 
 - **Don't set** `REAL_MODE_AVAILABLE` or `GROQ_API_KEY` on staging. Staging stays mock-only: Groq's quota is per organisation and is needed by production and the release eval.
 - **`ADMIN_TOKEN` is optional.** Without it, `/add-document` is disabled (403), which is the safe default.
-- **The service name avoids the brand name.** The demo is a student project, not a Nykaa service.
+- **The service name avoids the brand name.** The demo is a personal project, not a Nykaa service.
 
 ## 2. Create the production service
 
