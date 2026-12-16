@@ -353,3 +353,12 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 - The live demo shares the same 100 requests a day, so real-mode answers are scarce; when they run out, the service answers in mock mode and says so. The 40,000-token demo budget is no longer the binding limit; the request limit is.
 - `v0.2.2` was tagged before this change. Its commit carries the old gate, so it can't run in batches and stays unreleased. The next release tag includes the new gate.
 
+
+## 2026-12-16: a malformed judge reply no longer discards an eval attempt (approved by Rohan)
+
+- **What happened:** `v0.2.3`'s eval scored 12 of 15 queries over two batches (11 at 1.00 on every metric; Q05 refused exactly as in `v0.1.0`; safety 1.00 on all 12). On Q13 the agent answered normally, but the LLM judge's JSON left out the `safety` field, so `JudgeVerdict` failed validation. The gate treated that like any error: the attempt ended INCOMPLETE and could not be resumed, so `v0.2.3` was not released and its 12 scores were lost.
+- **Change, in the gate only** (`deploy/eval_gate/real_gate.py`; `eval/judge.py` is unchanged):
+  - **The judge is asked again** when its reply doesn't validate, up to 3 calls in all. The agent's answer is not regenerated. Only pydantic's `ValidationError` is retried; network and quota errors are not.
+  - **A query that still fails ends the batch as partial.** It scores nothing, the next daily batch runs it again, and the scores of earlier queries are kept.
+- **What it means for a release:** the verdict still waits for all 15 queries and uses the same rules, so a release is still blocked until every query has a score. An attempt that can't finish within 7 days is never released.
+- **Consequence:** the gate code runs from the tagged commit, so the fix ships as `v0.2.4`, which starts a fresh 15-query eval on its own image.
