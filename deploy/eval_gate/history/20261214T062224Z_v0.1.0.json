@@ -17,7 +17,7 @@
     "safety": 1.0
   },
   "reference": {
-    "source": "graded real-mode run (eval/results_real_llm.json, model openai/gpt-oss-120b)",
+    "source": "committed real-mode run (eval/results_real_llm.json, model openai/gpt-oss-120b)",
     "averages": {
       "accuracy": 0.9,
       "grounding": 0.8666666666666667,
