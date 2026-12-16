@@ -27,7 +27,7 @@ LOGS_DIR = ROOT / "logs"
 REQUEST_LOG = Path(os.environ.get("NYKAA_REQUEST_LOG", LOGS_DIR / "requests.jsonl"))
 
 # --- LLM mode ----------------------------------------------------------------
-# Graded transcripts run with MOCK_LLM=true (default): deterministic, no API keys.
+# Committed transcripts run with MOCK_LLM=true (default): deterministic, no API keys.
 MOCK_LLM = os.environ.get("MOCK_LLM", "true").lower() == "true"
 # Optional real-LLM mode (MOCK_LLM=false): all four LLM call sites (grounded
 # generation, CrewAI crew, Autogen review, judge) use one OpenAI-compatible

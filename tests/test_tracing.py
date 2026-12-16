@@ -1,6 +1,6 @@
 """Phase 4: Langfuse tracing (api/tracing.py), checked with an in-memory exporter, so
 no Langfuse account or network is needed. Tracing is off unless configured, which
-keeps the graded transcripts and every other test unaffected."""
+keeps the committed transcripts and every other test unaffected."""
 import json
 import time
 

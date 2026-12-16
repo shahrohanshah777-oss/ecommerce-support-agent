@@ -43,7 +43,7 @@ Mock eval gate, inside the image (every query's scores also equal the baseline):
 | development | 15 | 0.97 | 1.00 | 0.87 | 1.00 |
 | heldout_v2 | 15 | 0.90 | 1.00 | 0.87 | 1.00 |
 
-These are the committed graded results (`eval/results_testset.json`, `eval/results_v2_after.json`). Other runs on the same commit also passed:
+These are the committed results (`eval/results_testset.json`, `eval/results_v2_after.json`). Other runs on the same commit also passed:
 - `tests.yml`;
 - `abuse-test.yml`;
 - `measure-footprint.yml`, including the ONNX demo-equivalence job.
@@ -118,7 +118,7 @@ Release run 49226410212, tag `v0.1.0` on main `eb94cef`. Image `ghcr.io/shahroha
 | production | approved by Rohan. Render served the new SHA **110 s** after the deploy hook; smoke tests 11/11 passed |
 | release | GitHub Release published 06:51 UTC with assets `release.json`, `real_eval.json`, `smoke_production.json`; ledger record marked released on `eval-history` |
 
-**Real-LLM eval gate.** The reference is the graded real-mode run, `eval/results_real_llm.json`. This release becomes the reference for the next one.
+**Real-LLM eval gate.** The reference is the committed real-mode run, `eval/results_real_llm.json`. This release becomes the reference for the next one.
 
 | Metric | v0.1.0 | Reference | Allowed |
 |---|---|---|---|

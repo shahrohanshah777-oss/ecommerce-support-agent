@@ -1,4 +1,4 @@
-"""Unit tests for the MOCK_LLM parsing rules, including both pitfalls from the brief."""
+"""Unit tests for the MOCK_LLM parsing rules, including both silent pitfalls."""
 import config  # noqa: F401  (telemetry off before crewai import)
 
 from pydantic import BaseModel, Field

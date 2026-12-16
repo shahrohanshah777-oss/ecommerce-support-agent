@@ -1,5 +1,5 @@
 """Phase 2: every control that protects the public deployment (api/hardening.py,
-api/production.py). The graded app (api/main.py) is not involved: its own tests
+api/production.py). The original app (api/main.py) is not involved: its own tests
 are unchanged and still pass.
 
 Real-LLM mode is exercised with a stand-in for the pipeline that records the mode
@@ -289,8 +289,8 @@ def test_add_document_needs_the_admin_token_and_limits_guessing(prod, api, monke
     monkeypatch.setattr(prod.SETTINGS, "app_env", "production")
     monkeypatch.setattr(prod.SETTINGS, "admin_token", SecretStr(ADMIN))
     added = []
-    monkeypatch.setattr(prod.graded, "add_document",
-                        lambda req, request: added.append(req.doc_id) or prod.graded.AddDocumentResponse(
+    monkeypatch.setattr(prod.core, "add_document",
+                        lambda req, request: added.append(req.doc_id) or prod.core.AddDocumentResponse(
                             trace_id="t", doc_id=req.doc_id, sentences=1, chunks_indexed={"x": 1}))
     assert api.post("/add-document", json=DOC).status_code == 401
     assert api.post("/add-document", json=DOC, headers={"Authorization": "Bearer wrong"}).status_code == 401
@@ -397,7 +397,7 @@ def test_debug_client_does_not_exist_in_production(prod, api, monkeypatch):
     assert api.get("/debug/client").status_code == 404
 
 
-# --- email addresses in production logs (on top of the graded masking) --------------------
+# --- email addresses in production logs (on top of the original masking) --------------------
 def test_production_logs_mask_emails(api):
     api.post("/ask", json={"query": "I am priya.sharma@example.com, phone 9876543210. Can I cancel order NYK-1001?",
                            "session_id": "email-log"})

@@ -1,6 +1,6 @@
 """Seeded, deterministic Nykaa order dataset.
 
-Design choices (also stated in README.md so the grader can reproduce):
+Design choices (also stated in README.md so anyone can reproduce them):
 
 * SEED = 42, N_ORDERS = 60, generated with a local random.Random(SEED).
 * Category weights lean towards Beauty because it is Nykaa's core business.
@@ -58,7 +58,7 @@ DAYS_RANGE_BY_STATUS = {
 DELAY_PROB = 0.25
 DELAY_MIN_DAYS = 3
 
-# Structural thresholds from the brief.
+# Structural thresholds (project requirements).
 MIN_PER_CATEGORY = 3
 MIN_PER_STATUS = 1
 DELAYED_PCT_BAND = (10.0, 30.0)

@@ -137,7 +137,7 @@ def released(a) -> None:
 
 
 def reference(a) -> None:
-    """The last RELEASED run that has scores; for the first release, the graded real-mode run."""
+    """The last RELEASED run that has scores; for the first release, the committed real-mode run."""
     runs = []
     for p in sorted(a.dir.glob("*.json")) if a.dir.exists() else []:
         try:
@@ -151,7 +151,7 @@ def reference(a) -> None:
         ref = {"source": f"last released run: {r['tag']} ({name})", "averages": r["averages"]}
     else:
         g = load(a.fallback)
-        ref = {"source": f"graded real-mode run ({a.fallback.as_posix()}, model {g.get('model')})",
+        ref = {"source": f"committed real-mode run ({a.fallback.as_posix()}, model {g.get('model')})",
                "averages": g["averages"]}
     save(a.out, ref)
     print(json.dumps(ref, indent=2))
