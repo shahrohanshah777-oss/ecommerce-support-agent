@@ -25,16 +25,23 @@ Groq's rate-limit headers from every response (requests left today; tokens left 
 minute) and paces itself: at most --rpm requests a minute, and a pause until the token
 window resets when it runs low.
 
-Fail closed:
-  * a query that raises, for any reason other than Groq's daily limit, stops the run
-    as INCOMPLETE: the release is blocked and a new attempt starts from query one;
+Fail closed, without throwing away scores already earned:
+  * the LLM judge must reply with valid JSON (eval.judge.JudgeVerdict). If its reply
+    doesn't validate (e.g. a field left out), the judge is asked again, up to
+    JUDGE_ATTEMPTS times in all; the agent's answer is not regenerated. Each retry is
+    one more request;
+  * a query that still raises, for any reason, scores nothing: the batch stops there as
+    partial and the next batch runs that query again. Scores of earlier queries are kept.
+    The verdict still waits for all 15, and an attempt that can't finish within 7 days
+    (history.RESUME_DAYS) is never released (added 2026-12-16, after the judge left out a
+    field on one query and the whole attempt had to start over);
   * if Groq's daily limit is hit during a query, that query's result is discarded (its
     answer may have been degraded by failed calls) and the batch ends as partial.
 
     python /gate/real_gate.py --reference REF.json --out /out/real_eval.json \
         [--resume PREVIOUS.json] [--requests-left N] [--reserve 25] [--rpm 10]
 
-Exit code: 0 pass, 1 fail or incomplete, 2 refused (not in real mode), 3 partial.
+Exit code: 0 pass, 1 fail or incomplete (a crash), 2 refused (not in real mode), 3 partial.
 """
 from __future__ import annotations
 
@@ -60,7 +67,8 @@ EPS = 1e-9
 RESERVE_REQUESTS = 25
 FIRST_QUERY_ESTIMATE = 20
 DEFAULT_RPM = 10          # Groq's rate-limits table for gpt-oss-120b, read 2026-12-15
-TOKENS_FLOOR = 3000       # below this many tokens left this minute, wait for the reset
+TOKENS_FLOOR = 3000
+JUDGE_ATTEMPTS = 3  # the first judge call + 2 retries when its reply isn't a valid JudgeVerdict       # below this many tokens left this minute, wait for the reset
 PARTIAL_EXIT = 3
 
 
@@ -174,11 +182,30 @@ class GroqMeter:
         httpx.Client.send, httpx.AsyncClient.send = send, asend
 
 
+def judge_with_retry(judge, case, result, attempts: int = JUDGE_ATTEMPTS):
+    """Score one answer; ask the judge again if its reply doesn't validate.
+
+    Returns (verdict, retries). Only pydantic's ValidationError is retried: that is the
+    judge's own output being malformed. Anything else (network, quota) propagates."""
+    from pydantic import ValidationError
+
+    for attempt in range(1, attempts + 1):
+        try:
+            return judge(case, result), attempt - 1
+        except ValidationError as exc:
+            if attempt == attempts:
+                raise
+            print(f"{case.id}: the judge's reply didn't validate ({exc.error_count()} error(s)); "
+                  f"asking again ({attempt + 1}/{attempts})", flush=True)
+
+
 def run(testset, done: list[dict], meter: GroqMeter, reserve: int) -> tuple[list[dict], str | None, str | None, int]:
     """Run the queries not in `done`, while today's requests allow.
 
-    Returns (new rows, error, stop reason, tokens). error = the run is INCOMPLETE;
-    stop reason = the batch ended early on purpose (partial)."""
+    Returns (new rows, error, stop reason, tokens). stop reason = the batch ended early
+    (partial): today's requests ran out, or a query failed and runs again next batch.
+    error (INCOMPLETE) is no longer returned by this function; summarise() keeps it for
+    callers that record a crash."""
     from eval.judge import judge, llm_judge
     from pipeline import handle
 
@@ -196,20 +223,21 @@ def run(testset, done: list[dict], meter: GroqMeter, reserve: int) -> tuple[list
         t0, requests_before, limited_before = time.perf_counter(), meter.requests, meter.rate_limited
         try:
             r = handle(case.query, session_id=f"release-{case.id}")
-            v = judge(case, r)
-        except Exception as exc:  # provider error, timeout, quota
+            v, judge_retries = judge_with_retry(judge, case, r)
+        except Exception as exc:  # provider error, timeout, quota, a judge that never validated
             traceback.print_exc()
             if meter.daily_exhausted:
                 return rows, None, f"Groq's daily limit was reached during {case.id}; it runs in the next batch", \
                     tokens()
-            return rows, f"{case.id}: {type(exc).__name__}: {str(exc)[:300]}", None, tokens()
+            return rows, None, (f"{case.id} failed ({type(exc).__name__}: {str(exc)[:300]}); "
+                                "it runs again in the next batch"), tokens()
         if meter.daily_exhausted:  # the answer may have been degraded by failed calls: discard it
             return rows, None, f"Groq's daily limit was reached during {case.id}; it runs in the next batch", tokens()
         pipeline_tokens += r.tokens_used
         rows.append({"id": case.id, "query": case.query, "status": r.status, "answer": r.answer,
                      "tokens": r.tokens_used, "seconds": round(time.perf_counter() - t0, 1),
                      "requests": meter.requests - requests_before,
-                     "rate_limited": meter.rate_limited - limited_before,
+                     "rate_limited": meter.rate_limited - limited_before, "judge_retries": judge_retries,
                      **{m: getattr(v, m) for m in METRICS}, "rationale": v.rationale})
         print(f"{case.id} " + " ".join(f"{m[:4]}={getattr(v, m):.2f}" for m in METRICS)
               + f" tokens={r.tokens_used} requests={rows[-1]['requests']} {rows[-1]['seconds']}s"

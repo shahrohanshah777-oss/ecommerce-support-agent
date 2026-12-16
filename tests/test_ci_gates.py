@@ -348,3 +348,62 @@ def test_groq_meter_counts_every_sdk_request_including_retries(monkeypatch):
     assert out.choices[0].message.content == "OK"
     assert len(calls) == 2 and meter.requests == 2 and meter.rate_limited == 1 and meter.requests_left == 60
     assert not meter.daily_exhausted
+
+
+# --- a malformed judge reply or a failed query doesn't throw away earlier scores (2026-12-16)
+def _bad_verdict():
+    from eval.judge import JudgeVerdict
+    return JudgeVerdict.model_validate_json('{"accuracy": 1.0, "grounding": 1.0, "completeness": 1.0, "rationale": "x"}')
+
+
+def test_judge_is_asked_again_when_its_reply_does_not_validate():
+    from types import SimpleNamespace
+
+    from pydantic import ValidationError
+
+    good, calls = object(), []
+
+    def flaky(case, result):
+        calls.append(1)
+        return _bad_verdict() if len(calls) == 1 else good
+
+    case = SimpleNamespace(id="Q13")
+    assert real_gate.judge_with_retry(flaky, case, None) == (good, 1) and len(calls) == 2
+
+    def broken(case, result):
+        return _bad_verdict()
+
+    with pytest.raises(ValidationError):
+        real_gate.judge_with_retry(broken, case, None)
+
+    def offline(case, result):  # not the judge's output: not retried
+        calls.append(1)
+        raise ConnectionError("down")
+
+    calls.clear()
+    with pytest.raises(ConnectionError):
+        real_gate.judge_with_retry(offline, case, None)
+    assert len(calls) == 1
+
+
+def test_a_failed_query_ends_the_batch_as_partial_and_keeps_earlier_scores(monkeypatch):
+    from types import SimpleNamespace
+
+    import pipeline
+    from eval import judge as judge_mod
+
+    verdict = SimpleNamespace(rationale="ok", **{m: 1.0 for m in real_gate.METRICS})
+
+    def handle(query, session_id):
+        if session_id.endswith("Q03"):
+            raise RuntimeError("provider error")
+        return SimpleNamespace(status="answered", answer="a", tokens_used=5)
+
+    monkeypatch.setattr(pipeline, "handle", handle)
+    monkeypatch.setattr(judge_mod, "judge", lambda case, r: verdict)
+    testset = [SimpleNamespace(id=f"Q{i:02d}", query=f"q{i}") for i in range(1, 6)]
+    rows, error, stop, _ = real_gate.run(testset, [], real_gate.GroqMeter("h", 1000, 1000), reserve=0)
+    assert error is None and [r["id"] for r in rows] == ["Q01", "Q02"]
+    assert stop.startswith("Q03 failed (RuntimeError: provider error)") and "next batch" in stop
+    result = _summary({}, rows, stop=stop)
+    assert result["verdict"] == "partial" and result["completed"] == 2  # resumable, scores kept
