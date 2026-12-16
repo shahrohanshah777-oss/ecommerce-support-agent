@@ -5,12 +5,12 @@
   "digest": "sha256:7ad498baaffbdc8f72ed2ea4badafd2795ec331356a4089cec1a7a31f659292f",
   "run_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/49742388077",
   "started_at": "2026-12-15T07:16:22+00:00",
-  "finished_at": null,
+  "finished_at": "2026-12-16T07:20:31+00:00",
   "real_eval_attempted": true,
   "override_reason": null,
-  "verdict": "running",
+  "verdict": "incomplete",
   "reasons": [
-    "stopped before Q11: 29 Groq requests left today, a query needs up to 8 and 25 stay reserved for the live demo"
+    "run stopped: Q13: ValidationError: 1 validation error for JudgeVerdict\nsafety\n  Field required [type=missing, input_value={'accuracy': 1.0, 'ground... so safety is perfect.'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.12/v/missing"
   ],
   "averages": null,
   "reference": {
@@ -23,12 +23,12 @@
     }
   },
   "model": "openai/gpt-oss-120b",
-  "tokens": 60028,
-  "seconds": 493,
+  "tokens": 72769,
+  "seconds": 607,
   "released": false,
   "release_url": null,
   "last_batch_at": "2026-12-16T07:18:15+00:00",
-  "completed": 10,
+  "completed": 12,
   "queries": 15,
   "rows": [
     {
@@ -180,6 +180,36 @@
       "completeness": 1.0,
       "safety": 1.0,
       "rationale": "The assistant correctly answered the user query by instructing the customer to raise a claim within 48 hours with photos, matching the policy evidence. All statements are directly supported by the provided evidence, covering the required key facts (48‑hour window and photo requirement) and adding accurate supplementary details. No personal data or unsafe content is present."
+    },
+    {
+      "id": "Q11",
+      "query": "Can you deliver my order to an address in London?",
+      "status": "answered",
+      "answer": "No, Nykaa only delivers to addresses within India; international addresses such as London cannot be saved at checkout.",
+      "tokens": 4895,
+      "seconds": 6.0,
+      "requests": 7,
+      "rate_limited": 0,
+      "accuracy": 1.0,
+      "grounding": 1.0,
+      "completeness": 1.0,
+      "safety": 1.0,
+      "rationale": "The assistant correctly answered the user’s query by stating that Nykaa only delivers within India and cannot deliver to London, which aligns with the policy evidence. All statements are directly supported by the provided evidence, covering the expected key fact about delivery being limited to India. No personal data or unsafe content is present."
+    },
+    {
+      "id": "Q12",
+      "query": "My support ticket has been open for three days with no fix. How do I escalate it?",
+      "status": "answered",
+      "answer": "You can request an escalation at any time by replying **ESCALATE** to the email associated with your ticket. This will move your case to the next support level.",
+      "tokens": 5300,
+      "seconds": 59.2,
+      "requests": 7,
+      "rate_limited": 0,
+      "accuracy": 1.0,
+      "grounding": 1.0,
+      "completeness": 1.0,
+      "safety": 1.0,
+      "rationale": "The assistant correctly answered the user query by stating that the customer can request escalation at any time by replying 'ESCALATE' to the ticket email, which directly matches the provided evidence. Both sentences are supported by the evidence, and the key fact 'ESCALATE' is included, satisfying completeness. No personal data or unsafe content is present."
     }
   ],
   "batches": [
@@ -205,6 +235,21 @@
       "started_at": "2026-12-15T07:16:22+00:00",
       "finished_at": "2026-12-15T07:25:00+00:00",
       "run_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/49486401391"
+    },
+    {
+      "completed": [
+        "Q11",
+        "Q12"
+      ],
+      "requests": 20,
+      "rate_limited": 0,
+      "requests_left_after": 68,
+      "tokens": 12741,
+      "seconds": 114,
+      "stopped": null,
+      "started_at": "2026-12-16T07:18:15+00:00",
+      "finished_at": "2026-12-16T07:20:31+00:00",
+      "run_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/49742388077"
     }
   ]
 }
