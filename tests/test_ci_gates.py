@@ -24,8 +24,8 @@ def baseline() -> dict:
     return json.loads(BASELINE.read_text(encoding="utf-8"))
 
 
-def test_baseline_equals_the_committed_graded_results(baseline):
-    # The gate's baseline is the graded results, not a separate set of numbers.
+def test_baseline_equals_the_committed_results(baseline):
+    # The gate's baseline is the committed results, not a separate set of numbers.
     assert mock_gate.from_results(ROOT) == baseline
 
 
@@ -142,7 +142,7 @@ def _args(**kw):
     return argparse.Namespace(**kw)
 
 
-def test_ledger_reference_is_the_last_released_run_else_the_graded_run(tmp_path):
+def test_ledger_reference_is_the_last_released_run_else_the_committed_run(tmp_path):
     out = tmp_path / "ref.json"
     fallback = ROOT / "eval" / "results_real_llm.json"
     history.reference(_args(dir=tmp_path / "h", fallback=fallback, out=out))
@@ -154,7 +154,7 @@ def test_ledger_reference_is_the_last_released_run_else_the_graded_run(tmp_path)
     result.write_text(json.dumps({"verdict": "pass", "averages": REF, "reasons": []}))
     history.finish(_args(record=rec, result=result))
     history.reference(_args(dir=tmp_path / "h", fallback=fallback, out=out))
-    assert "graded" in json.loads(out.read_text())["source"]  # finished but not released: not a reference
+    assert "committed real-mode run" in json.loads(out.read_text())["source"]  # finished but not released: not a reference
     history.released(_args(record=rec, release_url="https://example/r"))
     history.reference(_args(dir=tmp_path / "h", fallback=fallback, out=out))
     assert json.loads(out.read_text()) == {"source": f"last released run: v1.0.0 ({rec.name})", "averages": REF}

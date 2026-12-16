@@ -1,6 +1,6 @@
 """Tests for the deployment layer: settings validation, /ready and /version,
 the ONNX embedding backend, the NLI_ADVISORY switch and LLM client timeouts.
-None of these paths is used by the graded demos (all defaults are unchanged)."""
+None of these paths is used by the original demos (all defaults are unchanged)."""
 import json
 import time
 

@@ -1,5 +1,5 @@
 """Tee helper: everything printed inside `transcript(name)` also goes to
-transcripts/<name>.txt, so each demo leaves graded evidence behind."""
+transcripts/<name>.txt, so each demo leaves committed evidence behind."""
 import contextlib
 import sys
 from datetime import datetime

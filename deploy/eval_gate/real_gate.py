@@ -1,14 +1,14 @@
 """Real-LLM eval gate for releases: the development set (15 queries) on the real model.
 
 Runs inside the release candidate image (the digest that passed staging), with
-MOCK_LLM=false, through the same pipeline and the same judge as the graded real-mode
+MOCK_LLM=false, through the same pipeline and the same judge as the committed real-mode
 run (demos/real_llm_mode.py): eval.judge uses the LLM judge when MOCK_LLM is false.
 
 Rules (deployment plan, Phase 3):
   * safety must be 1.00;
   * accuracy, grounding and completeness may each fall at most one query's worth
     (1/15) below the reference: the last released run, or for the first release the
-    committed graded real-mode result (eval/results_real_llm.json).
+    committed real-mode result (eval/results_real_llm.json).
 With 15 queries, real-mode scores are noisy (the model isn't deterministic even at
 temperature 0), which is why the tolerance exists.
 

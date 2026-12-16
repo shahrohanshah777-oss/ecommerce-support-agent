@@ -6,7 +6,7 @@ import re
 
 import config
 
-# Required topic (from the brief) -> document that covers it.
+# Required topic -> document that covers it.
 REQUIRED_TOPICS = {
     "return window by product category": "01_return_window",
     "COD refund timelines": "02_cod_refund_timelines",

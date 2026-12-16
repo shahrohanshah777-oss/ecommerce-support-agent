@@ -2,13 +2,13 @@
 RunnableWithMessageHistory.
 
 History lives in-process only (one InMemoryChatMessageHistory per session_id); it
-does not survive a restart, which the brief allows. Under MOCK_LLM the
+does not survive a restart, by design. Under MOCK_LLM the
 "history-aware query rewriting" step is deterministic: a follow-up that refers
 to an order without naming it ("Can I still return it?") inherits the most
 recent order ID mentioned in the session.
 
 Note: RunnableWithMessageHistory emits a LangChainDeprecationWarning that points
-to LangGraph persistence. As the brief says, that is expected; the class works.
+to LangGraph persistence. That is expected; the class works.
 """
 from __future__ import annotations
 

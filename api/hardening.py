@@ -1,5 +1,5 @@
 """Building blocks that protect the public deployment (Phase 2). Used only by
-api/production.py; the graded app (api/main.py) and its demos never import this.
+api/production.py; the original app (api/main.py) and its demos never import this.
 
   * per-request LLM mode: `config.MOCK_LLM` becomes a context variable, so one
     request can run in real mode while others run in mock at the same time;
@@ -362,9 +362,9 @@ def origin_allowed(origin: str | None, host: str | None, allowed: list[str]) -> 
 
 
 # --- email addresses ------------------------------------------------------------------
-# The graded mask_pii (guardrails.py) masks phone and card numbers only. Text that
+# The original mask_pii (guardrails.py) masks phone and card numbers only. Text that
 # leaves the production process (logs on stdout, traces) also has email addresses
-# masked; the graded masking, its logs and the transcripts are unchanged.
+# masked; the original masking, its logs and the transcripts are unchanged.
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 EMAIL_TOKEN = "[EMAIL]"
 
@@ -375,17 +375,17 @@ def mask_emails(text: str) -> str:
 
 def install_email_masking_in_logs() -> None:
     """Every string observability.log_event writes goes through observability._scrub
-    (the graded mask_pii); add email masking on top, in this process only."""
+    (the original mask_pii); add email masking on top, in this process only."""
     import observability
 
-    graded_scrub = observability._scrub
-    if getattr(graded_scrub, "_masks_emails", False):
+    base_scrub = observability._scrub
+    if getattr(base_scrub, "_masks_emails", False):
         return
 
     def scrub(value):
         if isinstance(value, str):
-            return mask_emails(graded_scrub(value))
-        return graded_scrub(value)  # dicts and lists recurse through observability._scrub, i.e. here
+            return mask_emails(base_scrub(value))
+        return base_scrub(value)  # dicts and lists recurse through observability._scrub, i.e. here
 
     scrub._masks_emails = True
     observability._scrub = scrub

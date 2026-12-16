@@ -1,7 +1,7 @@
 """Mock eval gate: both eval sets, every metric, compared with a committed baseline.
 
 Runs the development set (eval.testset.TESTSET, 15 queries) and the held-out set
-v2 (TESTSET_V2, 15 queries) through the same evaluate() the graded demos use, in
+v2 (TESTSET_V2, 15 queries) through the same evaluate() the original demos use, in
 MOCK_LLM mode, and compares every score with deploy/eval_gate/baseline_mock.json:
 the four averages of each set and the four scores of every query.
 
@@ -24,7 +24,7 @@ Locally, from the repository root:
     python -m deploy.eval_gate.mock_gate --baseline deploy/eval_gate/baseline_mock.json
     python -m deploy.eval_gate.mock_gate --from-results --write deploy/eval_gate/baseline_mock.json
 
---from-results builds the baseline from the committed graded results
+--from-results builds the baseline from the committed results
 (eval/results_testset.json and eval/results_v2_after.json) without running anything.
 
 Exit code: 0 pass, 1 fail, 2 refused (not in mock mode, or bad arguments).
@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 METRICS = ("accuracy", "grounding", "completeness", "safety")
-# Gate set name -> (test set in eval.testset, the committed graded results it must match)
+# Gate set name -> (test set in eval.testset, the committed results it must match)
 SETS = {
     "development": ("TESTSET", "results_testset.json"),
     "heldout_v2": ("TESTSET_V2", "results_v2_after.json"),
@@ -63,7 +63,7 @@ def run_sets() -> dict:
     import eval.testset as testsets
     from eval.runner import evaluate
 
-    # Fresh session per query, as in the graded demos (eval/runner.py).
+    # Fresh session per query, as in the original demos (eval/runner.py).
     return {name: summarise(evaluate(getattr(testsets, attr), session_prefix=f"gate-{name}"))
             for name, (attr, _) in SETS.items()}
 
@@ -128,7 +128,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--baseline", type=Path, help="committed baseline to compare against")
     ap.add_argument("--from-results", action="store_true",
-                    help="take the scores from the committed graded results instead of running the sets")
+                    help="take the scores from the committed results instead of running the sets")
     ap.add_argument("--write", type=Path, help="write the current scores here (to create or update the baseline)")
     ap.add_argument("--out", type=Path, help="write the gate report (JSON) here")
     args = ap.parse_args()

@@ -8,7 +8,7 @@ secret can't end up in the host's logs.
 Application behaviour still comes from config.py (MOCK_LLM, LLM_*, thresholds),
 which reads the same environment variables; this module validates them strictly
 and adds the settings that only the deployed service needs. Nothing in the
-graded demos or tests imports it.
+original demos or tests imports it.
 """
 from __future__ import annotations
 
