@@ -28,8 +28,8 @@
   "model": "openai/gpt-oss-120b",
   "tokens": 86000,
   "seconds": 645,
-  "released": false,
-  "release_url": null,
+  "released": true,
+  "release_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/releases/tag/v0.2.4",
   "last_batch_at": "2026-12-18T10:22:38+00:00",
   "completed": 15,
   "queries": 15,
@@ -317,5 +317,6 @@
       "finished_at": "2026-12-18T10:27:01+00:00",
       "run_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/50275100066"
     }
-  ]
+  ],
+  "released_at": "2026-12-18T10:51:30+00:00"
 }
