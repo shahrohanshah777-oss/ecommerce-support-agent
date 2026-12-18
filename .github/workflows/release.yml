@@ -278,12 +278,12 @@ jobs:
         id: previous
         run: |
           mkdir -p out
-          prev=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
-          if [ -n "$prev" ] && gh release download "$prev" -p release.json -D out/previous; then
-            python3 -c "import json; r=json.load(open('out/previous/release.json')); print(f\"tag={r['tag']}\nsha={r['git_sha']}\nref={r['image']}@{r['digest']}\")" >> "$GITHUB_OUTPUT"
-            echo "Rollback target: $prev"
+          # The release production is RUNNING (its /version), not the newest GitHub Release:
+          # after a manual rollback they differ (deploy/releases.py).
+          if python3 deploy/releases.py running --url "$SERVICE_URL"; then
+            echo "Rollback target: the release running now"
           else
-            echo "No earlier release: a failed deploy can't be rolled back automatically."
+            echo "No release matches what production runs: a failed deploy can't be rolled back automatically."
           fi
 
       - name: Deploy the candidate digest to production
