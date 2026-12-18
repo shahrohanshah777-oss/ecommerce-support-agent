@@ -1,0 +1,29 @@
+Production trace of one real-mode request, exported from Langfuse (production project) on 2026-12-18.
+Query: "Where is my order NYK-1027?" (mode=real, release 298e079e0322, openai/gpt-oss-120b).
+Columns: span [Langfuse type] duration; for LLM calls, tokens in/out and the ESTIMATED cost at Groq's paid rates.
+Actual cost on Groq's free tier: $0 (root span attribute actual_cost_usd=0).
+
+POST /ask [SPAN] 10,684 ms
+  pii_masking [GUARDRAIL] 0 ms
+  token_budget [GUARDRAIL] 0 ms
+  injection_detection [GUARDRAIL] 0 ms
+  memory [CHAIN] 0 ms
+  crewai [CHAIN] 7,910 ms
+    agent: Retrieval Agent [AGENT] 4,298 ms
+      llm: openai/gpt-oss-120b [GENERATION] 573 ms  tokens 279 in / 56 out  est. $0.000132
+      tool: rag_lookup [TOOL] 677 ms
+        retrieval [RETRIEVER] 677 ms
+          vector_search [RETRIEVER] 32 ms
+          llm: openai/gpt-oss-120b [GENERATION] 549 ms  tokens 225 in / 96 out  est. $0.000142
+    agent: Lookup Agent [AGENT] 774 ms
+      llm: openai/gpt-oss-120b [GENERATION] 758 ms  tokens 347 in / 103 out  est. $0.000188
+      tool: check_order_status [TOOL] 0 ms
+    agent: Response Composer [AGENT] 2,100 ms
+      llm: openai/gpt-oss-120b [GENERATION] 2,008 ms  tokens 2,053 in / 796 out  est. $0.001243
+  autogen_review [AGENT] 2,681 ms
+    llm: openai/gpt-oss-120b [GENERATION] 1,001 ms  tokens 444 in / 496 out  est. $0.000499
+    llm: openai/gpt-oss-120b [GENERATION] 1,371 ms  tokens 611 in / 404 out  est. $0.000488
+  groundedness_check [EVALUATOR] 1 ms
+
+Observations: 21; scores: 0; units = 1 trace + 21 observations = 22
+LLM calls: 6; tokens: 5,910; estimated cost at paid rates: $0.0027

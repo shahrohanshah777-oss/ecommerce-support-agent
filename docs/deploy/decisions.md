@@ -287,7 +287,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - Real calls record the provider's token usage, plus an **estimated** cost at Groq's paid rates: $0.33 per 1M input and $0.71 per 1M output tokens for `openai/gpt-oss-120b` (console.groq.com/docs/model/openai/gpt-oss-120b, checked 2026-12-14).
   - The actual cost is recorded as $0 (free tier). Mock calls are recorded at $0.
 - **Staying inside Langfuse Hobby (50,000 units a month).** Units per traced request are measured in `measurements/phase4.md`: 20–23 for a mock answer, 4 for a blocked injection.
-  - Real mode is always traced. The 40,000-token daily budget allows at most about 7 real answers a day; at an assumed ~30 units each, that is at most about 6,500 units a month. To be measured.
+  - Real mode is always traced. The 40,000-token daily budget allows at most about 7 real answers a day (5,910 tokens measured for one). One real answer measured 22 units (`measurements/phase4.md`), so that is at most about 7 × 22 × 30 ≈ 4,600 units a month. The plan had assumed about 30 units (6,500 a month), so the margin grows.
   - The hourly uptime canary is traced at the mock rate: 24 × 0.25 × 22 ≈ 130 units a day, about 4,100 a month.
   - Staging (`TRACE_SAMPLE_MOCK=1` on the Render staging service) sees only smoke tests, about 50 units per deploy: about 1,000 a month at 20 deploys.
   - About 5,000 is kept as headroom. That leaves about 33,000 units for visitors: about 1,500 traced mock requests a month, or about 200 mock requests a day at **`TRACE_SAMPLE_MOCK=0.25`**, the image default.
