@@ -206,6 +206,43 @@ def test_smoke_waits_for_an_instance_started_after_the_deploy():
     assert newer({}, started_after=1_000)  # a release from before started_at existed: SHA only
 
 
+
+def _fake_service(monkeypatch, traced_after_asks: int | None):
+    """A stand-in for the deployed service: a request is traced after N extra mock questions."""
+    import sys
+    sys.path.insert(0, str(ROOT / "deploy"))
+    import smoke_test
+
+    state = {"asks": 0}
+
+    def request(url, body=None):
+        if url.endswith("/ask"):
+            state["asks"] += 1
+            return 200, {}, {}
+        traced = traced_after_asks is not None and state["asks"] >= traced_after_asks
+        return 200, {"tracing": {"enabled": True, "traced_today": int(traced),
+                                 "exported_batches": int(traced), "failed_batches": 0}}, {}
+
+    monkeypatch.setattr(smoke_test, "request", request)
+    monkeypatch.setattr(smoke_test.time, "sleep", lambda s: None)
+    results = []
+    return smoke_test, state, (lambda name, ok, detail="": results.append(ok)), results
+
+
+def test_tracing_check_asks_extra_questions_until_one_is_traced(monkeypatch):
+    smoke_test, state, check, results = _fake_service(monkeypatch, traced_after_asks=3)
+    smoke_test.tracing_check("https://svc", "warn", check)
+    assert state["asks"] == 3 and results == [True]
+
+
+def test_tracing_check_fails_when_nothing_is_traced(monkeypatch):
+    # The old check passed here (nothing traced, so nothing failed): it must not any more.
+    smoke_test, state, check, results = _fake_service(monkeypatch, traced_after_asks=None)
+    smoke_test.tracing_check("https://svc", "check", check)
+    assert state["asks"] == smoke_test.TRACE_PROBES and results == [False]
+    assert 60 / smoke_test.TRACE_PROBE_GAP_S + 3 <= 10  # probes + canaries stay under 10 a minute
+
+
 # --- multi-day release eval (Groq: 100 requests a day) ---------------------------------
 def test_quota_check_and_gate_use_the_same_budget_numbers():
     assert quota_check.RESERVE_REQUESTS == real_gate.RESERVE_REQUESTS

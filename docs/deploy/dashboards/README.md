@@ -1,6 +1,11 @@
 # Langfuse dashboards
 
-Screenshots of these dashboards go in this folder. Each dashboard is built in Langfuse's UI: **Dashboards → New dashboard → Add widget**. Build it once in the **production** project, and the same in **staging** if wanted.
+The production dashboard is built from a file: `deploy/dashboards/production.json`, by the manual **dashboards** workflow (Actions → dashboards → Run workflow):
+
+- **verify** (read-only) prints each widget's numbers for the last 7 days, so a filter that matches nothing shows up first;
+- **apply** deletes the dashboard of the same name and builds it again from the file.
+
+To change a widget, edit the file in a PR and run **apply** after the merge; changes made in Langfuse's UI are overwritten on the next run. The script and its limits are described in `deploy/dashboards/apply.py`. Screenshots go in this folder.
 
 ## What the traces carry
 
@@ -36,20 +41,24 @@ All of this comes from `api/tracing.py`.
 
 ## Widgets
 
-The figures behind these come from sampled traffic: mock requests are traced at 25%, real ones always. Each widget shows a pattern, not a count of every request.
+All widgets show the **production** environment. Mock requests are traced at 25%, real ones always, so counts show a pattern, not every request. Langfuse's API builds only single-query widgets, so per-request figures are shown as totals: divide by **Real-mode requests**.
 
-| # | Widget | View | Measure | Filter / group | Chart |
-|---|---|---|---|---|---|
-| 1 | Request volume | Traces | Count | group by trace name; one query per `metadata.mode` | Bars over time |
-| 2 | Latency per stage | Observations | p50 and p95 latency (median and 95th percentile; percentiles are on the dashboard if the widget offers them, otherwise use average) | group by observation name | Table |
-| 3 | End-to-end latency | Traces | p50, p95 latency | one query per `metadata.mode` | Line |
-| 4 | Tokens per request | Observations (generations) | Sum of total tokens ÷ trace count (formula) | `metadata.mode` = real, then = mock | Big number + line |
-| 5 | Estimated cost per real request | Observations (generations) | Sum of total cost ÷ trace count (formula) | `metadata.mode` = real | Big number |
-| 6 | Error and fallback rate | Traces | count with `metadata.fallback_to_mock` = true, and observations with `level` = ERROR, each ÷ all traces | — | Line |
-| 7 | Refusals ("I don't know") | Traces | Count | `metadata.status` = refused_ungrounded | Bars over time |
-| 8 | Injection detections | Traces | Count | `metadata.injection_detected` = true | Bars over time |
-| 9 | Escalations | Traces | Count | `metadata.escalated` = true | Bars over time |
-| 10 | Answer-cache hit rate | Observations | count of `retrieval` with `metadata.cache_hit` = true ÷ all `retrieval` | name = retrieval | Big number |
+| Row | Widget | What it counts | Chart |
+|---|---|---|---|
+| 1 | Requests (traced) | request spans | number |
+| 1 | Real-mode requests | request spans tagged `mode:real` | number |
+| 1 | Tokens used in real mode | total tokens of LLM calls in real-mode traces | number |
+| 1 | Estimated cost of real mode | total **estimated** cost at Groq's paid rates (actual: $0) | number |
+| 2 | Requests over time | request spans, by trace name | bars over time |
+| 2 | Requests by mode and status | request spans, by tag (`mode:*`, `status:*`, `fallback`) | pie |
+| 3 | Latency per stage, p50 and p95 | every span, by name; `POST /ask` is end to end | table |
+| 3 | End-to-end latency, p95 | request spans | line over time |
+| 4 | Refusals ("I don't know") | tag `status:refused_ungrounded` | bars over time |
+| 4 | Prompt injections blocked | tag `status:blocked_injection` | bars over time |
+| 4 | Escalations to a human | metadata `escalated` = true | bars over time |
+| 5 | Fallbacks from real to mock | tag `fallback` | bars over time |
+| 5 | Errors | spans at level `ERROR` | bars over time |
+| 5 | Retrievals, Answer-cache hits | `retrieval` spans, and those with `cache_hit` = true | numbers |
 
 ## Screenshots to add here
 

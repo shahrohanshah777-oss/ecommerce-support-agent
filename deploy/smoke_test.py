@@ -16,7 +16,8 @@
 6. Optionally, whether real-LLM mode is available (--real-mode-available).
 7. Where /debug/client exists (not in production) and Cloudflare is in front: the per-client
    rate limits key on the client's own address (CF-Connecting-IP), not on a proxy's.
-8. With --tracing: that the service's Langfuse exporter delivered the canaries' traces.
+8. With --tracing: that at least one request was traced (asking extra mock questions if
+   sampling skipped the canaries) and the service's Langfuse exporter delivered it.
 
 Standard library only. Exit 0 if everything passes, 1 otherwise, with a line per check.
 Writes a JSON report with --out.
@@ -82,18 +83,38 @@ def wait_for_version(base: str, sha: str, wait_s: float, started_after: int = 0)
     return last, time.monotonic() - t0
 
 
+# Production samples mock traffic (TRACE_SAMPLE_MOCK=0.25), so the three canaries may all go
+# untraced. Extra mock questions, one every 10 s (under the 10-a-minute per-client limit even
+# with the canaries), until one is traced: 16 tries leave a 0.75^16 ~ 1% chance of none.
+TRACE_PROBES, TRACE_PROBE_GAP_S = 16, 10.0
+TRACE_PROBE_QUERY = "Do my Nykaa reward points ever expire?"
+
+
 def tracing_check(base: str, mode: str, check) -> None:
-    """The service exports spans in the background (batches every ~5 s): wait for the
-    canaries' traces to go out, then require no failed export. Counts only, no secrets."""
-    deadline, t = time.monotonic() + 45, {}
+    """The service exports spans in the background (batches every ~5 s): make sure at least
+    one request was traced, wait for it to go out, then require no failed export.
+    Counts only, no secrets."""
+    _, version, _ = request(f"{base}/version")
+    t = version.get("tracing") or {}
+    for i in range(TRACE_PROBES):
+        if not t.get("enabled") or t.get("traced_today") or t.get("failed_batches"):
+            break
+        time.sleep(TRACE_PROBE_GAP_S)
+        request(f"{base}/ask", {"query": TRACE_PROBE_QUERY, "session_id": f"smoke-trace-{i}"})
+        _, version, _ = request(f"{base}/version")
+        t = version.get("tracing") or {}
+    if t.get("enabled") and not t.get("traced_today"):
+        print(f"  no request traced after {TRACE_PROBES} extra mock questions", flush=True)
+    deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
         _, version, _ = request(f"{base}/version")
         t = version.get("tracing") or {}
         if not t.get("enabled") or t.get("failed_batches") or t.get("exported_batches") or not t.get("traced_today"):
             break
         time.sleep(5)
-    ok = bool(t.get("enabled")) and not t.get("failed_batches") and (
-        bool(t.get("exported_batches")) or not t.get("traced_today"))
+    # Passes only if something was actually traced and sent, with no failed export.
+    ok = bool(t.get("enabled")) and not t.get("failed_batches") and bool(t.get("traced_today")) \
+        and bool(t.get("exported_batches"))
     detail = (f"enabled={t.get('enabled')}, traced_today={t.get('traced_today')}, "
               f"exported_batches={t.get('exported_batches')}, failed_batches={t.get('failed_batches')}")
     if mode == "check" or ok:

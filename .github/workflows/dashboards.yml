@@ -1,0 +1,53 @@
+# Langfuse dashboards as code (Phase 4). Manual only.
+#
+#   check   deploy/dashboards/apply.py check: the spec (production.json) uses only views,
+#           measures, aggregations, chart types and grid positions Langfuse's API accepts.
+#           Runs offline; the test suite runs it on every PR too.
+#   verify  runs each widget's query once through Langfuse's Metrics API (last 7 days) and
+#           prints the numbers, so a filter that matches nothing shows up before building.
+#   apply   replaces the dashboard of the same name: deletes it and its widgets, then
+#           creates them again from the file. The file is the source of truth.
+#
+# Why manual: the dashboard endpoints are Langfuse's "unstable" API and may change, and the
+# Hobby plan allows 100 Metrics API calls a day (verify uses one per widget).
+#
+# Secrets: the `langfuse` GitHub Environment (main only) holds LANGFUSE_DASHBOARD_KEY, a
+# secret key created for this job alone in the production Langfuse project (revoke it
+# there without touching the app's key), and the variable LANGFUSE_PROJECT_ID.
+name: dashboards
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "verify (read-only: print each widget's numbers) or apply (rebuild the dashboard)"
+        type: choice
+        options: [verify, apply]
+        default: verify
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboards
+  cancel-in-progress: false
+
+jobs:
+  dashboards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: langfuse
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the spec
+        run: python3 deploy/dashboards/apply.py check
+
+      - name: ${{ inputs.step }}
+        env:
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_DASHBOARD_KEY }}
+          LANGFUSE_PROJECT_ID: ${{ vars.LANGFUSE_PROJECT_ID }}
+          STEP: ${{ inputs.step }}
+        run: python3 deploy/dashboards/apply.py "$STEP"
