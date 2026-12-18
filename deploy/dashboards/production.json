@@ -1,0 +1,41 @@
+{
+  "name": "Nykaa support agent: production",
+  "description": "Built from deploy/dashboards/production.json by the dashboards workflow; edit the file, not the UI. Mock traffic is traced at 25%, real mode always, so counts show patterns, not every request. Costs are ESTIMATES at Groq's paid rates; the actual cost on the free tier is $0.",
+  "environment": "production",
+  "widgets": [
+    {"name": "Requests (traced)", "chartType": "NUMBER", "root": true,
+     "metrics": [["count", "count"]], "place": [0, 0, 3, 4]},
+    {"name": "Real-mode requests", "chartType": "NUMBER", "root": true, "tags": ["mode:real"],
+     "metrics": [["count", "count"]], "place": [3, 0, 3, 4]},
+    {"name": "Tokens used in real mode", "chartType": "NUMBER", "type": "GENERATION", "tags": ["mode:real"],
+     "metrics": [["totalTokens", "sum"]], "place": [6, 0, 3, 4]},
+    {"name": "Estimated cost of real mode (USD at paid rates)", "chartType": "NUMBER", "type": "GENERATION", "tags": ["mode:real"],
+     "metrics": [["totalCost", "sum"]], "place": [9, 0, 3, 4]},
+
+    {"name": "Requests over time", "chartType": "BAR_TIME_SERIES", "root": true, "dimensions": ["traceName"],
+     "metrics": [["count", "count"]], "place": [0, 4, 6, 6]},
+    {"name": "Requests by mode and status (tags)", "chartType": "PIE", "root": true, "dimensions": ["tags"],
+     "metrics": [["count", "count"]], "place": [6, 4, 6, 6]},
+
+    {"name": "Latency per stage, p50 and p95 (ms)", "chartType": "PIVOT_TABLE", "dimensions": ["name"],
+     "metrics": [["latency", "p50"], ["latency", "p95"]], "place": [0, 10, 6, 8]},
+    {"name": "End-to-end latency, p95 (ms)", "chartType": "LINE_TIME_SERIES", "root": true,
+     "metrics": [["latency", "p95"]], "place": [6, 10, 6, 8]},
+
+    {"name": "Refusals (\"I don't know\")", "chartType": "BAR_TIME_SERIES", "root": true, "tags": ["status:refused_ungrounded"],
+     "metrics": [["count", "count"]], "place": [0, 18, 4, 6]},
+    {"name": "Prompt injections blocked", "chartType": "BAR_TIME_SERIES", "root": true, "tags": ["status:blocked_injection"],
+     "metrics": [["count", "count"]], "place": [4, 18, 4, 6]},
+    {"name": "Escalations to a human", "chartType": "BAR_TIME_SERIES", "root": true, "metadata": {"escalated": "true"},
+     "metrics": [["count", "count"]], "place": [8, 18, 4, 6]},
+
+    {"name": "Fallbacks from real to mock", "chartType": "BAR_TIME_SERIES", "root": true, "tags": ["fallback"],
+     "metrics": [["count", "count"]], "place": [0, 24, 4, 6]},
+    {"name": "Errors (spans at level ERROR)", "chartType": "BAR_TIME_SERIES", "level": "ERROR",
+     "metrics": [["count", "count"]], "place": [4, 24, 4, 6]},
+    {"name": "Retrievals", "chartType": "NUMBER", "name_is": "retrieval",
+     "metrics": [["count", "count"]], "place": [8, 24, 2, 6]},
+    {"name": "Answer-cache hits", "chartType": "NUMBER", "name_is": "retrieval", "metadata": {"cache_hit": "true"},
+     "metrics": [["count", "count"]], "place": [10, 24, 2, 6]}
+  ]
+}

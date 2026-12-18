@@ -58,6 +58,17 @@ The first manual run of `deploy/uptime_check.py` against production (2026-12-14 
 
 Raw result: `phase4/uptime_first_manual_check.json`. The hourly workflow records every check on the `uptime-log` branch.
 
+## How often the hourly uptime check actually runs
+
+`uptime.yml` is scheduled every hour at minute 17 and has been on `main` since 2026-12-14 07:17 UTC. Counted from GitHub's run list on 2026-12-18 (`gh run list --workflow uptime.yml --event schedule`):
+
+| Period | Scheduled | Ran |
+|---|---|---|
+| 2026-12-14 07:17 to 2026-12-18 ~12:00 UTC (about 100 hours) | about 100 | **10** |
+| per day (15–18 December) | 24 | 1, 3, 4, 2 |
+
+GitHub's docs say scheduled runs can be delayed under high load and some queued jobs may be dropped. On this repository most were dropped. When a check does run it works: on 2026-12-16 at 14:26 UTC it found `/health` not answering within 250 s, opened issue #11, and closed it at 22:40 UTC when production passed again.
+
 ## Memory with tracing on (attack test, Render's free limits)
 
 Run 49236334623 (commit `cebbc04`) is the Phase 2 attack test with **every request traced**: `TRACE_SAMPLE_MOCK=1`, the worst case. Spans went to a local OTLP receiver standing in for Langfuse, under Render's limits of 512 MB and 0.1 CPU. Raw result: `phase4/abuse-tracing-on/` (log tail removed).

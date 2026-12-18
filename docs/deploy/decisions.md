@@ -362,3 +362,22 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - **A query that still fails ends the batch as partial.** It scores nothing, the next daily batch runs it again, and the scores of earlier queries are kept.
 - **What it means for a release:** the verdict still waits for all 15 queries and uses the same rules, so a release is still blocked until every query has a score. An attempt that can't finish within 7 days is never released.
 - **Consequence:** the gate code runs from the tagged commit, so the fix ships as `v0.2.4`, which starts a fresh 15-query eval on its own image.
+
+## 2026-12-18: keep GitHub's schedule for the uptime check and state how often it really runs (approved by Rohan)
+
+- **Measured:** about 10 of 100 scheduled hourly checks ran in four days (`measurements/phase4.md`).
+- **Options weighed:**
+  - **Keep it and document the real cadence (chosen).** Nothing new to run or trust; the check and its issue alerts work when they run.
+  - **An outside free scheduler that triggers the workflow every hour.** More reliable, but a new account and a GitHub token held by a third party.
+  - **A service that pings production every few minutes.** Rejected: it would keep the free service awake and use up Render's shared free instance hours.
+- **What it means:** the uptime check is a sample, not a guarantee. A production outage could go unnoticed for many hours. Every deploy is still smoke-tested, and real traffic is still traced.
+
+## 2026-12-18: Langfuse dashboards are built from a file, not by hand
+
+- **Decision:** the production dashboard is defined in `deploy/dashboards/production.json` and built by the manual `dashboards` workflow through Langfuse's API.
+- **Why:** the dashboard is reviewable in a PR, can be rebuilt after a mistake in the UI, and its widgets' filters are checked against real data (`verify`) before it is built.
+- **Limits:**
+  - Langfuse's dashboard endpoints are marked unstable and may change; that's why the workflow runs by hand.
+  - The API builds only single-query widgets, so ratios such as tokens per request are shown as their two totals.
+  - The Hobby plan allows 100 Metrics API calls a day; `verify` uses 15.
+- **Secret:** a separate Langfuse secret key for this job, in a GitHub Environment `langfuse` limited to `main`. It can be revoked without touching the app's key.
