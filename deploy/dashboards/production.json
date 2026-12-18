@@ -7,9 +7,9 @@
      "metrics": [["count", "count"]], "place": [0, 0, 3, 4]},
     {"name": "Real-mode requests", "chartType": "NUMBER", "root": true, "tags": ["mode:real"],
      "metrics": [["count", "count"]], "place": [3, 0, 3, 4]},
-    {"name": "Tokens used in real mode", "chartType": "NUMBER", "type": "GENERATION", "tags": ["mode:real"],
+    {"name": "Tokens used in real mode", "chartType": "NUMBER", "name_is": "llm: openai/gpt-oss-120b",
      "metrics": [["totalTokens", "sum"]], "place": [6, 0, 3, 4]},
-    {"name": "Estimated cost of real mode (USD at paid rates)", "chartType": "NUMBER", "type": "GENERATION", "tags": ["mode:real"],
+    {"name": "Estimated cost of real mode (USD at paid rates)", "chartType": "NUMBER", "name_is": "llm: openai/gpt-oss-120b",
      "metrics": [["totalCost", "sum"]], "place": [9, 0, 3, 4]},
 
     {"name": "Requests over time", "chartType": "BAR_TIME_SERIES", "root": true, "dimensions": ["traceName"],

@@ -28,7 +28,7 @@ All of this comes from `api/tracing.py`.
   | `latency_ms` | time to answer |
   | `actual_cost_usd` | always 0 (Groq free tier) |
 
-- **Tags:** `mode:mock` or `mode:real`, `status:<status>`, and `fallback`.
+- **Tags:** `mode:mock` or `mode:real`, `status:<status>`, and `fallback`. They are on the request span only: a filter on tags doesn't match child spans such as LLM calls (found by the `verify` run on 2026-12-18).
 - **Environment and release:** `environment` is `staging` or `production`; `release` is the git SHA.
 - **Observations, named by stage:**
   - guardrails: `pii_masking`, `injection_detection`, `token_budget`, `groundedness_check`;
@@ -47,8 +47,8 @@ All widgets show the **production** environment. Mock requests are traced at 25%
 |---|---|---|---|
 | 1 | Requests (traced) | request spans | number |
 | 1 | Real-mode requests | request spans tagged `mode:real` | number |
-| 1 | Tokens used in real mode | total tokens of LLM calls in real-mode traces | number |
-| 1 | Estimated cost of real mode | total **estimated** cost at Groq's paid rates (actual: $0) | number |
+| 1 | Tokens used in real mode | total tokens of `llm: openai/gpt-oss-120b` spans (mock LLM spans are named `llm: mock-*`) | number |
+| 1 | Estimated cost of real mode | total **estimated** cost of those spans at Groq's paid rates (actual: $0) | number |
 | 2 | Requests over time | request spans, by trace name | bars over time |
 | 2 | Requests by mode and status | request spans, by tag (`mode:*`, `status:*`, `fallback`) | pie |
 | 3 | Latency per stage, p50 and p95 | every span, by name; `POST /ask` is end to end | table |
