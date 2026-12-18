@@ -1,0 +1,134 @@
+# Manual rollback (Phase 5): redeploy an earlier image digest and smoke-test it.
+#
+#   resolve  deploy/releases.py finds the target image by digest:
+#              production  a release tag, or (empty) the release before the one running now
+#              staging     a release tag, or a main commit SHA (its GHCR image); used to
+#                          restore staging, and in the game day to stage a broken build
+#   deploy   Render deploy hook with imgURL=<image>@<digest> (deploy/render_deploy.py):
+#            nothing is rebuilt, so the target is byte-for-byte what was tested before
+#   smoke    deploy/smoke_test.py waits for an instance started after the deploy that
+#            reports the target's SHA, then runs the usual checks
+#   record   timings in the run summary; for production, an issue labelled `rollback`
+#            (production is no longer on the newest release until the next one ships)
+#
+# Production needs Rohan's approval (GitHub Environment "production", required reviewer):
+# the same gate as a release. Releases and rollbacks share the `production` concurrency
+# group, so they never overlap; staging shares `deploy-staging` with deploy.yml.
+#
+# Rolling forward again is the same workflow with the newer tag.
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Where to redeploy"
+        type: choice
+        options: [production, staging]
+        default: production
+      tag:
+        description: "Release tag to deploy (vX.Y.Z). Empty in production: the release before the running one"
+        required: false
+      commit:
+        description: "Staging only, instead of a tag: full SHA of a commit whose image was pushed to GHCR"
+        required: false
+      reason:
+        description: "Why (recorded in the summary and, for production, the issue)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ inputs.environment == 'production' && 'production' || 'deploy-staging' }}
+  cancel-in-progress: false
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.SERVICE_URL }}
+    permissions:
+      contents: read
+      issues: write  # production: record the rollback as an issue
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      TAG: ${{ inputs.tag }}
+      COMMIT: ${{ inputs.commit }}
+      REASON: ${{ inputs.reason }}
+      SERVICE_URL: ${{ vars.SERVICE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the inputs
+        run: |
+          [ -n "$SERVICE_URL" ] || { echo "::error::Environment '$ENVIRONMENT' needs variable SERVICE_URL"; exit 1; }
+          [ "${#REASON}" -ge 10 ] || { echo "::error::give a reason (at least 10 characters)"; exit 1; }
+          if [ "$ENVIRONMENT" = production ] && [ -n "$COMMIT" ]; then
+            echo "::error::production takes released tags only: a release passed the real-LLM eval and your approval"; exit 1
+          fi
+          if [ -n "$TAG" ] && [ -n "$COMMIT" ]; then echo "::error::give a tag or a commit, not both"; exit 1; fi
+          if [ "$ENVIRONMENT" = staging ] && [ -z "$TAG$COMMIT" ]; then echo "::error::staging needs a tag or a commit"; exit 1; fi
+
+      - name: What is running now
+        id: current
+        continue-on-error: true  # informational: a production on an unreleased image still rolls back
+        run: python3 deploy/releases.py running --url "$SERVICE_URL"
+
+      - name: Find the target image
+        id: target
+        run: |
+          if [ -n "$COMMIT" ]; then python3 deploy/releases.py commit --sha "$COMMIT"
+          elif [ -n "$TAG" ]; then python3 deploy/releases.py tag --tag "$TAG"
+          else python3 deploy/releases.py previous --url "$SERVICE_URL"; fi
+
+      - name: Deploy the target digest
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}  # holds the service key; masked in logs
+          REF: ${{ steps.target.outputs.ref }}
+        run: |
+          echo "DEPLOYED_AT=$(date -u +%s)" >> "$GITHUB_ENV"
+          python3 deploy/render_deploy.py "$REF"
+
+      - name: Smoke tests
+        id: smoke
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          mkdir -p out
+          real=$([ "$ENVIRONMENT" = production ] && echo true || echo false)
+          # --tracing warn: an older target may predate tracing; rollback must not depend on it.
+          python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$SHA" --wait-s 1200 --started-after "$DEPLOYED_AT" \
+            --real-mode-available "$real" --tracing warn --out out/smoke.json
+
+      - name: Record
+        if: always() && steps.target.outcome == 'success'
+        env:
+          FROM_TAG: ${{ steps.current.outputs.tag }}
+          FROM_SHA: ${{ steps.current.outputs.sha }}
+          TO_TAG: ${{ steps.target.outputs.tag }}
+          TO_REF: ${{ steps.target.outputs.ref }}
+          SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          total=$(( $(date -u +%s) - DEPLOYED_AT ))
+          waited=$(python3 -c "import json; print(json.load(open('out/smoke.json'))['waited_for_version_s'])" 2>/dev/null || echo "?")
+          checks=$(python3 -c "import json; c=json.load(open('out/smoke.json'))['checks']; print(f\"{sum(x['ok'] for x in c)}/{len(c)}\")" 2>/dev/null || echo "?")
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "### Rollback of $ENVIRONMENT"
+            echo "- From: ${FROM_TAG:-an unreleased image} (${FROM_SHA:-unknown})"
+            echo "- To: $TO_TAG (\`$TO_REF\`)"
+            echo "- Reason: $REASON"
+            echo "- Smoke tests: $SMOKE ($checks checks)"
+            echo "- New instance serving the target: ${waited} s after the deploy call; ${total} s from deploy to the end of the smoke tests"
+            echo "- Run: $run_url"
+          } | tee out/record.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ENVIRONMENT" = production ]; then
+            gh label create rollback --color B60205 --description "Production was rolled back" 2>/dev/null || true
+            gh issue create --label rollback --title "Production rolled back to $TO_TAG ($SMOKE)" --body-file out/record.md
+          fi

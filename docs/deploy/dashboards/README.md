@@ -60,10 +60,21 @@ All widgets show the **production** environment. Mock requests are traced at 25%
 | 5 | Errors | spans at level `ERROR` | bars over time |
 | 5 | Retrievals, Answer-cache hits | `retrieval` spans, and those with `cache_hit` = true | numbers |
 
-## Screenshots to add here
+## Screenshots (production, 2026-12-18)
 
-- `overview.png`: the whole production dashboard.
-- `trace.png`: one production trace opened, showing the span tree.
-- `latency_per_stage.png`: widget 2.
+Taken on 2026-12-18 at about 19:40 IST, with the time range set to the past day. The traffic was:
+- the release's smoke tests;
+- 40 mock questions sent to fill the dashboard (36 answered, 4 injections blocked; about a quarter traced);
+- one real-mode question.
 
-Take them once production has a day or two of traffic: the hourly uptime canary plus visits.
+**Overview** (first two rows). The cost tile rounds to $0.00: the real request's estimated cost at paid rates was $0.0027 (`../measurements/phase4.md`).
+
+![Production dashboard overview](overview.png)
+
+**Latency per stage.** `POST /ask` is the whole request; Langfuse adds the "Total" row. The `llm: mock-*` rows take about 0 ms, and the one `llm: openai/gpt-oss-120b` row is the real request's six model calls (p50 0.88 s).
+
+![Latency per stage, p50 and p95](latency_per_stage.png)
+
+**One real-mode trace** (`483bd366…`, "Where is my order NYK-1027?"): the span tree with each stage's time and each model call's estimated cost. The same tree as text is in `../measurements/phase4/span_tree_real_request.txt`.
+
+![Span tree of one real-mode request](trace.png)
