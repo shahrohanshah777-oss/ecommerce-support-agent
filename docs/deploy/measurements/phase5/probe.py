@@ -1,5 +1,9 @@
 """Poll production /version every 2 s; log time, HTTP status, git_sha, latency. Runs for N minutes."""
-import json, sys, time, urllib.request, urllib.error
+import json
+import sys
+import time
+import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 U = "https://ecommerce-support-agent-v9cn.onrender.com/version"
 end = time.time() + float(sys.argv[1]) * 60
