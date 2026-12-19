@@ -112,23 +112,38 @@ jobs:
           FROM_TAG: ${{ steps.current.outputs.tag }}
           FROM_SHA: ${{ steps.current.outputs.sha }}
           TO_TAG: ${{ steps.target.outputs.tag }}
+          TO_SHA: ${{ steps.target.outputs.sha }}
           TO_REF: ${{ steps.target.outputs.ref }}
           SMOKE: ${{ steps.smoke.outcome }}
         run: |
           total=$(( $(date -u +%s) - DEPLOYED_AT ))
-          waited=$(python3 -c "import json; print(json.load(open('out/smoke.json'))['waited_for_version_s'])" 2>/dev/null || echo "?")
           checks=$(python3 -c "import json; c=json.load(open('out/smoke.json'))['checks']; print(f\"{sum(x['ok'] for x in c)}/{len(c)}\")" 2>/dev/null || echo "?")
+          # What the service runs NOW decides what happened: when the target's instance never
+          # becomes healthy, Render keeps the old one, so a failed rollback leaves FROM running.
+          now_sha=$(python3 -c "import json, urllib.request as u; print(json.load(u.urlopen('$SERVICE_URL/version', timeout=120))['git_sha'])" 2>/dev/null || echo "unknown")
+          if [ "$SMOKE" = success ]; then
+            title="$ENVIRONMENT rolled back to $TO_TAG"
+            waited=$(python3 -c "import json; print(json.load(open('out/smoke.json'))['waited_for_version_s'])")
+            serving="- New instance serving the target: $waited s after the deploy call; $total s to the end of the smoke tests"
+          elif [ "$now_sha" = "$TO_SHA" ]; then
+            title="$ENVIRONMENT rolled back to $TO_TAG, but its smoke tests FAILED"
+            serving="- The target is serving but failed its smoke tests: act now (RUNBOOK.md)"
+          else
+            title="$ENVIRONMENT rollback to $TO_TAG FAILED; still running ${FROM_TAG:-$now_sha}"
+            serving="- The target never served: Render keeps the previous instance when the new one fails its health check. Check the deploy's logs in Render"
+          fi
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           {
-            echo "### Rollback of $ENVIRONMENT"
+            echo "### $title"
             echo "- From: ${FROM_TAG:-an unreleased image} (${FROM_SHA:-unknown})"
             echo "- To: $TO_TAG (\`$TO_REF\`)"
+            echo "- Now running: $now_sha"
             echo "- Reason: $REASON"
             echo "- Smoke tests: $SMOKE ($checks checks)"
-            echo "- New instance serving the target: ${waited} s after the deploy call; ${total} s from deploy to the end of the smoke tests"
+            echo "$serving"
             echo "- Run: $run_url"
           } | tee out/record.md >> "$GITHUB_STEP_SUMMARY"
           if [ "$ENVIRONMENT" = production ]; then
             gh label create rollback --color B60205 --description "Production was rolled back" 2>/dev/null || true
-            gh issue create --label rollback --title "Production rolled back to $TO_TAG ($SMOKE)" --body-file out/record.md
+            gh issue create --label rollback --title "$title" --body-file out/record.md
           fi

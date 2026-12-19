@@ -43,7 +43,10 @@ How to operate the live service: ship, roll back, rotate secrets, and what to do
 - **What it does:** deploys the target's digest, waits for a new instance reporting its SHA, then runs the smoke tests.
 - **Records:** timings go in the run summary. For production, an issue labelled `rollback` is opened; close it when production is back on the newest release.
 - **Roll forward** the same way, with the newer tag.
-- **Older targets:** a release from before tracing (`v0.1.0`) has no traces and the old per-client rate-limit bug. That's acceptable for a short rollback, not as a resting state.
+- **A target must accept today's settings.** Render's environment variables are shared by every image deployed to the service, and an older release may reject newer settings at startup.
+  - **`v0.1.0` can't be a target:** it requires `LANGFUSE_PUBLIC_KEY` alongside `LANGFUSE_SECRET_KEY`, and production has used a secret key with a project ID since Phase 4 (game day, 2026-12-18).
+  - **If a target fails to start,** Render keeps the running instance, so users see no downtime. The rollback reports **FAILED** and names what is still running.
+  - **When changing a setting,** keep it readable by the releases you may need to return to: add new variables and stop using old ones, rather than renaming them in one step.
 - **Measured times:** `game_day.md`.
 
 **Restore staging** after an experiment: rollback with environment `staging` and commit = the newest `main` SHA. Or re-run the last `deploy` run on `main`.

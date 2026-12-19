@@ -113,7 +113,7 @@ def main() -> int:
     if a.what == "tag":
         return emit(pick(rels, tag=a.tag), f"tag {a.tag}")
     sha = running_sha(a.url)
-    print(f"Production is running {sha[:12]}", file=sys.stderr)
+    print(f"The service is running {sha[:12]}", file=sys.stderr)
     if a.what == "running":
         return emit(pick(rels, sha=sha), f"no release has commit {sha[:12]}")
     return emit(pick(rels, before_sha=sha), f"no release before the one with commit {sha[:12]}")
