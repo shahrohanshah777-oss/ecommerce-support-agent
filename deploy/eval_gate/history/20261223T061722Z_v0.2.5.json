@@ -1,0 +1,21 @@
+{
+  "tag": "v0.2.5",
+  "git_sha": "f463a4460b5cbef6380c4a2823783c123ca6e24f",
+  "image": "ghcr.io/shahrohanshah777-oss/ecommerce-support-agent",
+  "digest": "sha256:03fdb04a6f492c8345f2ebe8d07bfb37bb1e93c3cda3aa33c2b8bd5d9b0e7fcc",
+  "run_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/51264178209",
+  "started_at": "2026-12-23T06:17:22+00:00",
+  "finished_at": null,
+  "real_eval_attempted": true,
+  "override_reason": null,
+  "verdict": "running",
+  "reasons": [],
+  "averages": null,
+  "reference": null,
+  "model": null,
+  "tokens": null,
+  "seconds": null,
+  "released": false,
+  "release_url": null,
+  "last_batch_at": "2026-12-23T06:17:22+00:00"
+}
