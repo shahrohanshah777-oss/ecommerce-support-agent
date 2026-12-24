@@ -86,3 +86,15 @@ review_by = 2027-01-31
 added = 2026-12-12
 reason = """Heap overflow in orjson.dumps() for nested arrays. Same exposure as GHSA-gxwc-9pfr-x84p: only \
 reached through chromadb/langsmith internals, not with request data by the app's code. No fixed version exists."""
+
+[[accept]]
+ids = ["CVE-2026-137940", "GHSA-rr9w-vmjp-9cg9"]
+package = "pillow"
+version = "13.0.0"
+review_by = 2027-01-31
+added = 2026-12-24
+reason = """Crash (integer overflow) in PIL.ImageMath integer divide or modulo by -1 on a mode-I image from a \
+crafted TIFF. Medium severity, published 2026-12-22. Not reachable: Pillow is only a transitive dependency; \
+the app's code never imports PIL or ImageMath, and no endpoint accepts images (requests are text, size-limited). \
+No fixed version exists (13.0.0 is the latest release and the advisory lists no patched version, checked 2026-12-24)."""
+
