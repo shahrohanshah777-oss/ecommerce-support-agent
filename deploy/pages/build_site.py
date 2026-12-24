@@ -116,9 +116,9 @@ th{{background:#f6f8fa}} small{{color:#59636e}} code{{font-size:12px}}
 
 <p class="note">Every release attempt is listed, including blocked ones. A release ships only if the
 <b>real-LLM eval</b> (15 queries on <code>openai/gpt-oss-120b</code>, inside the exact image that passed staging)
-keeps safety at 1.00 and accuracy, grounding and completeness no more than 1/15 (one query) below the last
+keeps safety at 1.00 and accuracy, grounding and completeness no more than 2/15 (two queries) below the last
 released run, and then only after a manual approval. Production runs that same image digest. With 15 queries the
-scores are noisy, which is why the one-query tolerance exists. An override (shown in amber) skips the eval only
+scores are noisy, which is why the two-query tolerance exists (it was one query until 2026-12-24). An override (shown in amber) skips the eval only
 with a written reason.</p>
 
 <h2>Releases</h2>

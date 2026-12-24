@@ -14,7 +14,7 @@ name: release
 #               in today's requests (keeping a reserve for the live demo) and ends "partial";
 #               the next batch resumes on the same digest. Only when all 15 have scores does
 #               the gate decide: safety must be 1.00; accuracy, grounding and completeness
-#               may fall at most 1/15 below the last released run. Fails closed if a query
+#               may fall at most 2/15 below the last released run. Fails closed if a query
 #               errors.
 #   production  only after a PASS: waits for Rohan's approval (GitHub Environment "production"), deploys the
 #               digest, smoke-tests production; on failure rolls back to the previous
@@ -362,11 +362,11 @@ jobs:
               lines += [f"### Real-LLM eval gate: {r['verdict'].upper()}",
                         f"{r['completed']}/{r['queries']} queries on `{r['model']}`, {r['tokens']:,} tokens, {r['seconds']} s"
                         f" of eval time, in {r.get('batches', 1)} daily batch(es) on the same image.",
-                        f"Reference: {ref['source']}. Rule: safety 1.00; others at most 1/15 below the reference.", "",
+                        f"Reference: {ref['source']}. Rule: safety 1.00; others at most 2/15 below the reference.", "",
                         "| Metric | This release | Reference |", "|---|---|---|"]
               lines += [f"| {m} | {r['averages'][m]:.2f} | {ref['averages'][m]:.2f} |"
                         for m in ("accuracy", "grounding", "completeness", "safety")]
-              lines += ["", "15 queries make real-mode scores noisy; that is why the 1/15 tolerance exists.", ""]
+              lines += ["", "15 queries make real-mode scores noisy; that is why the 2/15 tolerance exists.", ""]
           lines.append("**Production smoke tests:** passed (health, readiness, version, 3 canary questions, headers).")
           if e.get("DASHBOARD"):
               lines.append(f"**Traces:** {e['DASHBOARD']}")

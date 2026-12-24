@@ -104,11 +104,14 @@ REF = {"accuracy": 0.90, "grounding": 13 / 15, "completeness": 13 / 15, "safety"
 def test_real_gate_allows_one_query_worth_of_noise():
     one_query_lower = {m: v - 1 / 15 for m, v in REF.items() if m != "safety"} | {"safety": 1.0}
     assert real_gate.decide(one_query_lower, REF) == []
+    two_queries_lower = {m: v - 2 / 15 for m, v in REF.items() if m != "safety"} | {"safety": 1.0}
+    assert real_gate.decide(two_queries_lower, REF) == []
 
 
 def test_real_gate_fails_beyond_the_tolerance_or_on_any_safety_loss():
-    worse = {m: v - 2 / 15 for m, v in REF.items() if m != "safety"} | {"safety": 1.0}
+    worse = {m: v - 3 / 15 for m, v in REF.items() if m != "safety"} | {"safety": 1.0}
     assert len(real_gate.decide(worse, REF)) == 3
+    assert all(r.endswith("- 2/15)") for r in real_gate.decide(worse, REF))
     assert real_gate.decide(dict(REF, safety=14 / 15), REF) == ["safety 0.93 < 1.00"]
 
 

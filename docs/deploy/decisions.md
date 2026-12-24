@@ -233,7 +233,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - the tag's commit must be on `main` and have a successful `deploy.yml` run;
   - the release deploys the digest recorded by that run, which is the image that passed the mock eval gate and staging's smoke tests.
 - **The real-LLM eval gate (`deploy/eval_gate/real_gate.py`)** runs the 15-query development set inside the candidate image, on the CI runner (decision P3). It uses `MOCK_LLM=false`, the committed real-mode run's settings (8 retries honouring Groq's `retry-after`, no per-call timeout) and the same LLM judge as that run.
-  - Safety must be 1.00. Accuracy, grounding and completeness may each fall at most 1/15 below the reference.
+  - Safety must be 1.00. Accuracy, grounding and completeness may each fall at most 1/15 below the reference. (Widened to 2/15 on 2026-12-24; see below.)
   - The reference is the last released run. For the first release, it's the committed real-mode result `eval/results_real_llm.json` (gpt-oss-120b: 0.90 / 0.87 / 0.87 / 1.00).
   - 15 queries make real-mode scores noisy: the model isn't deterministic even at temperature 0. That is why the tolerance exists.
   - The image runs with `NLI_ADVISORY=false`. In the final design NLI is only advisory, so it doesn't change any answer or verdict; the release notes say what ran.
@@ -381,3 +381,12 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   - The API builds only single-query widgets, so ratios such as tokens per request are shown as their two totals.
   - The Hobby plan allows 100 Metrics API calls a day; `verify` uses 15.
 - **Secret:** a separate Langfuse secret key for this job, in a GitHub Environment `langfuse` limited to `main`. It can be revoked without touching the app's key.
+
+## 2026-12-24: real-LLM eval tolerance widened from 1/15 to 2/15 (approved by Rohan)
+
+- **What happened:** `v0.2.5` failed the gate twice, with identical averages: accuracy 0.827 against a limit of 0.833 (the reference `v0.2.4`'s 0.900 minus 1/15). Grounding and completeness landed exactly on their limits. `v0.2.5` changed no code on the answer path.
+- **Measured cause:** across four full runs of unchanged code, accuracy spread by 0.107 (1.6 queries' worth), completeness by 0.100 and grounding by 0.067 (`docs/deploy/measurements/phase5/eval_spread.md`). In most runs one of Q04 or Q05 is refused by the real-mode groundedness check; `v0.2.4`, the reference, was the run where neither was. One normal refusal used the whole one-query tolerance, so a release passed only after a lucky run.
+- **Decision:** accuracy, grounding and completeness may each fall at most **2/15** below the reference. Safety must still be 1.00. The reference rule is unchanged (the last released run).
+- **Trade-off:** a real regression of exactly one query's worth on one metric is no longer caught by the gate alone. Safety losses still fail on any query, and the mock eval gate on every PR still fails on any drop.
+- **Not chosen:** re-running until a lucky pass (that is fishing for a result); releasing `v0.2.5` with the override (the next release would hit the same wall); changing the groundedness check (original code).
+- **How it ships:** in `v0.2.6`, which goes through a fresh eval under the new rule. The release notes and the history page state the rule each release was judged by.
