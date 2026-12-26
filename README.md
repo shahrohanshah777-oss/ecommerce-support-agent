@@ -2,6 +2,76 @@
 
 [![tests](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/workflows/tests.yml)
 
+## Live demo and production
+
+**Try it:** **<https://ecommerce-support-agent-v9cn.onrender.com/>**, a chat page with sample questions. API docs are at [`/docs`](https://ecommerce-support-agent-v9cn.onrender.com/docs). The first request after 15 idle minutes takes about 1.5 minutes while the free instance wakes up.
+
+**Release history:** <https://shahrohanshah777-oss.github.io/ecommerce-support-agent/>. Every release with its image digest, date and real-LLM eval scores.
+
+The service runs on free tiers with no card: Render (web service), GitHub Actions, GitHub Container Registry, GitHub Pages and Langfuse Cloud. Mock mode is the default; real mode (`gpt-oss-120b` on Groq) is available per request under a daily quota. Everything in this section is additive: the original app, its tests, eval baselines and transcripts are unchanged (CI checks that the transcripts regenerate byte-for-byte).
+
+### How a change reaches production
+
+```mermaid
+flowchart TD
+    PR["Pull request"] --> CI["CI: ruff, tests, transcripts unchanged,<br/>mock eval gate, image build,<br/>Trivy, pip-audit, gitleaks"]
+    CI -->|merge to main| Build["Build the image once,<br/>push to GHCR by digest"]
+    Build --> Staging["Deploy digest to staging<br/>+ smoke tests"]
+    Staging -->|tag vX.Y.Z| Eval["Real-LLM eval gate<br/>(quota-aware, fails closed)"]
+    Eval --> Approve["Manual approval<br/>(GitHub Environment)"]
+    Approve --> Prod["Deploy the same digest to production<br/>+ smoke tests"]
+    Prod -->|smoke tests fail| Rollback["Automatic rollback<br/>+ GitHub issue"]
+    Prod --> Release["GitHub Release + history page"]
+```
+
+- **Pull requests** must pass lint, the full test suite, a check that `run_all_demos.py` reproduces `transcripts/` exactly, and the **mock eval gate**: both eval sets in mock mode, compared with `deploy/eval_gate/baseline_mock.json`. Mock mode is deterministic, so any drop fails the PR. The image is built and scanned (Trivy, `pip-audit`, gitleaks); a high or critical finding fails it unless it's on the documented allow-list (`deploy/security/allowlist.toml`, each entry with a reason and a review date).
+- **Main** builds the image once, pushes it to GHCR tagged with the commit SHA, deploys that digest to staging and smoke-tests it: health, readiness, version, security headers, the chat page, three mock canary questions with expected answers, and a trace delivered to Langfuse.
+- **A release tag** runs the **real-LLM eval gate** on the 15 committed questions against `gpt-oss-120b`. Safety must be 1.00; accuracy, grounding and completeness may fall at most two questions' worth (2/15) below the last released run. Fifteen questions make real-mode scores noisy: the same code has scored accuracy from 0.827 to 0.933 ([measured spread](docs/deploy/measurements/phase5/eval_spread.md)), which is why the tolerance exists. Groq's free tier allows 100 requests a day and the eval needs about 105, so it runs in daily batches and a release takes two days. With too little quota, it **fails closed**; only a manual override with a written reason (recorded in the release notes) skips it.
+- **Production** needs a required reviewer's approval, then gets **the same digest** that passed staging, never a rebuild. Post-deploy smoke tests run; on failure the workflow rolls back to the release production was running and opens an issue.
+
+Latest release, `v0.2.6`: accuracy 0.893, grounding 0.933, completeness 0.867, safety 1.00 ([run](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/51920531499), [release notes](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/releases/tag/v0.2.6)).
+
+### What is traced
+
+Every real-mode request and a 25% sample of mock requests are traced to Langfuse: one trace per request with a span for each stage (PII masking, injection detection, token budget, memory, retrieval, each CrewAI agent and tool call, the AutoGen review, the groundedness check, cache hits). Spans record mode, model, tokens, latency and outcome. Traces hold the PII-masked question only, never the answer or retrieved text. Real calls cost $0 on Groq's free tier; each LLM span also carries an **estimated** cost at Groq's published paid rates. Dashboard screenshots and how they were built: [`docs/deploy/dashboards/`](docs/deploy/dashboards/README.md). The chat page shows each answer's trace ID and whether it was traced. If Langfuse is unreachable, the app keeps serving without tracing.
+
+JSON-lines logs (PII-masked, with the trace ID) go to stdout, which Render's log viewer shows. A scheduled GitHub Action checks production's health and one canary question, and opens an issue when it fails.
+
+### Rollback
+
+`rollback.yml` (manual) redeploys a chosen release's digest, or by default the release before the one running, then smoke-tests it and records the result in an issue. On 2026-12-26 a real production rollback (`v0.2.6` → `v0.2.4`) and roll-forward ran with **zero downtime**: a probe every 2 s got HTTP 200 on all 343 requests, and the rollback took 2 min 32 s from approval to passing smoke tests. A deliberately broken build was also blocked in staging by the smoke tests. Write-up: [`docs/deploy/game_day.md`](docs/deploy/game_day.md). Procedures: [`docs/deploy/RUNBOOK.md`](docs/deploy/RUNBOOK.md).
+
+### Measured numbers
+
+Under Render's free limits (512 MiB, 0.1 CPU) unless noted. Sources are in [`docs/deploy/measurements/`](docs/deploy/measurements/).
+
+| Measure | Result | Source |
+|---|---|---|
+| Image size | 1,309 MB uncompressed, 534 MB gzip'd | [phase3.md](docs/deploy/measurements/phase3.md) |
+| Peak container memory, 300 requests with tracing on | 399.5 MiB of 512 (366 MiB after, flat); 415–462 MiB across six runs with tracing off | [phase4.md](docs/deploy/measurements/phase4.md) |
+| Container start → ready at 0.1 CPU (local, limits applied) | 47–79 s across runs | [phase1.md](docs/deploy/measurements/phase1.md) |
+| Production wake from sleep → `/health` answered | 97.8 s | [phase4.md](docs/deploy/measurements/phase4.md) |
+| Mock `/ask`, warm, p50 / p95 | 1.3 / 3.1 s (p50 0.95–1.45 s across runs) | [phase1.md](docs/deploy/measurements/phase1.md) |
+| One real-mode answer | 10.7 s in the app, 6 LLM calls, 5,910 tokens, estimated $0.0027 at paid rates | [phase4.md](docs/deploy/measurements/phase4.md) |
+| Langfuse units per request | 20–23 mock, 22 real (free plan: 50,000 a month) | [phase4.md](docs/deploy/measurements/phase4.md) |
+| Deploy → new instance serving | 102–123 s | [game_day.md](docs/deploy/game_day.md) |
+
+### Limitations
+
+- **Cold starts.** The free instance sleeps after 15 idle minutes; the next request waits about 1.5 minutes, and the host sometimes returns 502 during that time.
+- **One small instance.** 0.1 CPU and 512 MiB, one process: at most 4 answers at once (more get HTTP 503, try again), and memory has about 50–110 MiB of headroom.
+- **In-memory state.** Session memory and the response cache live in the process and are lost on every restart, sleep or deploy.
+- **Real mode is rationed.** A daily token budget (40,000) and a per-client limit keep it inside Groq's free quota with room for the release eval. When it runs out, or Groq rate-limits, the answer comes from mock mode and says so.
+- **The real eval is noisy.** 15 questions, judged by an LLM, vary by more than one question's worth between identical runs; the gate's tolerance trades sensitivity for that.
+- **Uptime checks are a sample.** GitHub runs scheduled workflows late or not at all: about 10 of 100 hourly checks ran in the first four days, so an outage can go unnoticed for hours.
+- **`/version` reports the image digest as `unknown` in production.** an image can't contain its own digest and Render exposes none; each release's notes and the history page record it instead.
+- **`v0.1.0` can't be a rollback target:** it doesn't accept today's Langfuse settings (see the game day write-up).
+- **Langfuse's free plan keeps traces for 30 days.**
+
+**Run the production image locally** (needs Docker): `sh deploy/local.sh build`, then `sh deploy/local.sh run` and open <http://127.0.0.1:8000/>. `sh deploy/local.sh run-limited` applies Render's free limits.
+
+## About the agent
+
 A customer-support agent that answers Nykaa policy questions from a knowledge base and checks order status from a validated dataset. A **CrewAI** crew (Retrieval → Lookup → Composer) produces each answer, behind PII and prompt-injection guardrails, with LangChain session memory. Every draft is reviewed by an **Autogen** two-agent team and checked for groundedness before it is sent. It is governed by a tool allow-list and a per-request token budget, deployed with **FastAPI** (HTTP + WebSocket, JSON-Lines logs), and evaluated with an LLM-as-judge. **Everything runs under `MOCK_LLM` with zero API keys and zero network access**, and every committed transcript uses that mode. An optional [real-LLM mode](#optional-real-llm-mode-mock_llmfalse) (`MOCK_LLM=false`) runs the same pipeline on a real model through any OpenAI-compatible API (Groq by default).
 
 ## Dataset design: reproduce with `python dataset.py`
