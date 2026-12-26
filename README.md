@@ -109,7 +109,7 @@ python3.12 -m venv .venv            # Windows: py -3.12 -m venv .venv
 source .venv/bin/activate           # Windows: .venv\Scripts\activate
 pip install -r requirements.txt     # Linux tip: first `pip install torch --index-url https://download.pytorch.org/whl/cpu`
 
-python -m pytest                    # 109 tests (+1 live real-LLM test, skipped unless enabled)
+python -m pytest                    # 211 tests (+1 live real-LLM test, skipped unless enabled)
 python run_all_demos.py             # regenerates every transcript in transcripts/ (~5 min)
 uvicorn api.main:app --port 8000    # optional: run the API (docs at http://127.0.0.1:8000/docs)
 ```
