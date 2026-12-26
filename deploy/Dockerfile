@@ -43,6 +43,7 @@ COPY llm/ llm/
 COPY rag/ rag/
 COPY review/ review/
 COPY tools/ tools/
+COPY web/ web/
 
 # Bake the pinned ONNX model and build both Chroma collections with it, then
 # precompile the app's bytecode. pip already precompiled the libraries; keeping

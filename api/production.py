@@ -12,6 +12,7 @@ is not modified and keeps serving the demos exactly as before):
                  the model IS loaded; a failed warm-up is logged and retried;
   * GET /version git SHA, build time, image digest, environment and mode;
   * GET /limits  the public limits and today's real-LLM quota, for the chat page;
+  * GET /        the chat page (web/index.html; its JS and CSS under /static);
   * POST /ask, POST /add-document and WS /ws/chat/{id}: hardened versions that call
     the same pipeline as api/main.py (Phase 2, docs/deploy/decisions.md):
       - per-client rate limits, a cap on concurrent answers, body/message sizes;
@@ -57,7 +58,8 @@ import memory  # noqa: E402
 from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
 from fastapi.routing import APIRoute, APIWebSocketRoute  # noqa: E402
 from pydantic import Field, ValidationError  # noqa: E402
 
@@ -204,6 +206,7 @@ class AskResponse(core.AskResponse):
     mode_requested: Mode
     mode_note: str | None = Field(default=None, description="why the answer is not in the mode requested")
     llm_model: str | None = None
+    traced: bool = Field(default=False, description="whether a Langfuse trace with this trace_id was recorded")
 
 
 class WsMessage(core.WsMessage):
@@ -213,7 +216,7 @@ class WsMessage(core.WsMessage):
 def to_response(a: Answer, trace_id: str, latency_ms: float) -> AskResponse:
     base = core.to_response(a.result, trace_id, latency_ms).model_dump()
     return AskResponse(**base, mode=a.mode, mode_requested=a.requested, mode_note=a.note,
-                       llm_model=config.LLM_MODEL if a.mode == "real" else None)
+                       llm_model=config.LLM_MODEL if a.mode == "real" else None, traced=a.traced)
 
 
 # --- POST /ask -------------------------------------------------------------------------
@@ -455,6 +458,21 @@ def limits(request: Request) -> dict:
         "ws_session_max_seconds": SETTINGS.ws_session_max_seconds,
         "ws_idle_timeout_seconds": SETTINGS.ws_idle_timeout_seconds,
     }
+
+
+# --- the chat page (Phase 6) -------------------------------------------------------------
+# Plain files from web/, no build step. The page calls GET /limits and POST /ask like any
+# other client, so it gets the same rate limits, quota guard and logging.
+WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+
+
+@app.get("/", include_in_schema=False)
+def chat_page() -> FileResponse:
+    return FileResponse(os.path.join(WEB_DIR, "index.html"), media_type="text/html; charset=utf-8",
+                        headers={"Cache-Control": "no-cache"})
+
+
+app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 
 # Proxy-header diagnostic, NOT in production. Per-client limits key on the

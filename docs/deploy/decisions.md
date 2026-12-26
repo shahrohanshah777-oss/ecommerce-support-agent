@@ -390,3 +390,12 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 - **Trade-off:** a real regression of exactly one query's worth on one metric is no longer caught by the gate alone. Safety losses still fail on any query, and the mock eval gate on every PR still fails on any drop.
 - **Not chosen:** re-running until a lucky pass (that is fishing for a result); releasing `v0.2.5` with the override (the next release would hit the same wall); changing the groundedness check (original code).
 - **How it ships:** in `v0.2.6`, which goes through a fresh eval under the new rule. The release notes and the history page state the rule each release was judged by.
+
+## 2026-12-26: the chat page is served by the app itself (Phase 6)
+
+- **Decision:** `web/` holds plain `index.html`, `app.js` and `style.css`. `api/production.py` serves the page at `/` and the files under `/static`; `/docs` stays the API reference. The original `api/main.py` is unchanged, so the demos and transcripts don't see the page.
+- **Why:** same origin as the API, so the existing strict CSP (`default-src 'self'`) and same-origin CORS need no exceptions, and there is no second service or build step to deploy. No inline scripts or styles, no CDN.
+- **Safety:** every server value is written with `textContent`, never parsed as HTML (a test fails if `innerHTML` appears). The page calls `/limits` and `/ask` like any client, so the same rate limits, quota guard and logging apply. Mock is selected by default; real mode is one click, under the quota, and the page shows how much is left.
+- **Trace ID:** `/ask` now also returns `traced` (true when a Langfuse trace exists for that ID), so the page doesn't suggest a trace that sampling skipped. Additive field.
+- **Smoke tests:** `--page check` (staging and release deploys) checks `/` and `/static/app.js`. Rollbacks leave it off, since releases up to `v0.2.6` have no page.
+

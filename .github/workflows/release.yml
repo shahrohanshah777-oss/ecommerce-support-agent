@@ -294,7 +294,7 @@ jobs:
 
       - name: Smoke tests against production
         id: smoke
-        run: python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$SHA" --wait-s 1200 --started-after "$DEPLOYED_AT" --real-mode-available true --tracing warn --out out/smoke_production.json
+        run: python3 deploy/smoke_test.py --url "$SERVICE_URL" --sha "$SHA" --wait-s 1200 --started-after "$DEPLOYED_AT" --real-mode-available true --tracing warn --page check --out out/smoke_production.json
 
       - name: Roll back automatically and open an issue
         if: failure() && steps.smoke.outcome == 'failure'

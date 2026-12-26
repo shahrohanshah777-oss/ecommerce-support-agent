@@ -101,6 +101,42 @@ def test_health_is_unchanged(prod_client):
     assert set(body) == {"status", "mock_llm", "collections"} and body["status"] == "ok"
 
 
+# --- the chat page (Phase 6) ---------------------------------------------------------
+def test_chat_page_is_served_at_root_under_the_strict_csp(prod_client):
+    r = prod_client.get("/")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'self'" in csp and "unsafe-inline" not in csp and "cdn" not in csp
+    html = r.text
+    assert '<script src="/static/app.js" defer></script>' in html
+    # The CSP forbids inline code: every <script> must load a file, and no inline styles.
+    assert html.count("<script") == html.count("<script src=") == 1
+    assert "<style" not in html and " style=" not in html and " on" + "click=" not in html
+    assert 'href="/docs"' in html
+
+
+def test_chat_page_assets_are_served(prod_client):
+    js = prod_client.get("/static/app.js")
+    css = prod_client.get("/static/style.css")
+    assert js.status_code == 200 and "javascript" in js.headers["content-type"]
+    assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
+    # Server values are written with textContent only, so an answer cannot inject markup.
+    assert "innerHTML" not in js.text and "insertAdjacentHTML" not in js.text and "eval(" not in js.text
+    assert prod_client.get("/static/../api/settings.py").status_code == 404
+
+
+def test_chat_page_is_not_in_the_api_schema(prod_client):
+    paths = prod_client.get("/openapi.json").json()["paths"]
+    assert "/" not in paths and not any(p.startswith("/static") for p in paths)
+
+
+def test_ask_reports_whether_the_answer_was_traced(prod_client):
+    r = prod_client.post("/ask", json={"query": "Can I cancel order NYK-1001?", "session_id": "web-test"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["traced"] is False and body["mode"] == "mock"  # tracing is off in tests
+
+
 # --- ONNX embedding backend -------------------------------------------------------
 onnx_cached = all((onnx_embedder.snapshot_dir() / f).exists() for f in onnx_embedder.FILES)
 
