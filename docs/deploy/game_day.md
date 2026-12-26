@@ -1,4 +1,4 @@
-# Game day (2026-12-18)
+# Game day (2026-12-18, completed 2026-12-26)
 
 Two drills from the plan:
 1. Ship a harmless broken build to staging and confirm the smoke tests block it.
@@ -64,4 +64,51 @@ The other 12 checks passed: health, readiness, version, headers, the three canar
 
 ## 3. Production rollback between compatible releases
 
-*Not run yet: there is only one release that accepts today's settings (`v0.2.4`).*
+Run on 2026-12-26, once `v0.2.6` was released (it passed the real eval gate on 15/15 queries, run [51920531499](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/51920531499)). Both releases accept today's settings and have the same app code; they differ only in the release pipeline.
+
+A probe (`measurements/phase5/probe.py`) sent `GET /version` to production every 2 s for the whole drill. Raw log: `measurements/phase5/probe_rollback_v0.2.6_v0.2.4.log`.
+
+### Step 1: roll back `v0.2.6` → `v0.2.4`
+
+`rollback.yml` with no tag, so it chose the release before the running one. It saw `172e8e3` (`v0.2.6`) and picked `v0.2.4` (`sha256:1cf18391…0d6556b`), skipping `v0.2.5`, which was never released. Run [51922299344](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/51922299344), record issue [#19](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/issues/19).
+
+| Time | Event |
+|---|---|
+| 08:32:36 | Rollback dispatched; waits for the production approval |
+| 08:35:12 | Approved; job starts |
+| 08:35:26 | Render accepts the `v0.2.4` image |
+| 08:36:59 → 08:37:01 | Probe sees the switch: last answer from `172e8e3`, first from `298e079` |
+| 08:37:08 | Smoke tests see the new instance (102 s after the deploy started) |
+| 08:37:42 | Smoke tests PASS (12/12), including a trace sent to Langfuse |
+| 08:37:44 | Job done (2 min 32 s from approval); issue #19 opened |
+
+### Step 2: roll forward `v0.2.4` → `v0.2.6`
+
+`rollback.yml` with `tag=v0.2.6` (`sha256:5603d7c4…fced73d`). Run [51922885657](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/51922885657), record issue [#20](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/issues/20).
+
+| Time | Event |
+|---|---|
+| 08:38:09 | Roll-forward dispatched |
+| 08:38:49 | Approved; job starts |
+| 08:38:59 | Render accepts the `v0.2.6` image |
+| 08:40:47 → 08:40:49 | Probe sees the switch: last answer from `298e079`, first from `172e8e3` |
+| 08:41:02 | Smoke tests see the new instance (123 s after the deploy started) |
+| 08:43:39 | Smoke tests PASS (12/12) |
+| 08:43:42 | Job done (4 min 53 s from approval); issue #20 opened |
+
+The tracing check was the slowest step here (08:41:08 → 08:43:39). At 25% sampling it keeps asking mock questions until one is traced; in step 1 the same check took about 30 s.
+
+### Effect on users
+
+**No downtime.** The probe sent 343 requests from 08:32:31 to 08:43:49 and **every one returned HTTP 200**: 135 from `v0.2.6`, then 114 from `v0.2.4`, then 91 from `v0.2.6` again. Render kept the old instance serving until the new one was healthy, then switched with no gap between two probes (2 s). Probe response times: p50 158 ms, p95 419 ms, max 1,612 ms.
+
+| | Image accepted → traffic switched | Approval → job done |
+|---|---|---|
+| Rollback to `v0.2.4` | about 94 s | 2 min 32 s |
+| Roll forward to `v0.2.6` | about 110 s | 4 min 53 s |
+
+### What this shows
+
+- A manual rollback to the previous release takes about 2.5 minutes after approval, and users see nothing.
+- The rollback picks its target from what production is actually running, so it skipped the unreleased `v0.2.5` correctly.
+- Section 2's lesson holds: a target must accept today's settings. Every release from `v0.2.4` on does.
