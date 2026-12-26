@@ -3,12 +3,12 @@
   "git_sha": "172e8e3016828b17eddf4d89aebd571115bd1fb8",
   "image": "ghcr.io/shahrohanshah777-oss/ecommerce-support-agent",
   "digest": "sha256:5603d7c4683c74d1f78f40d77c58280c09fef3fc04e7aef97f9378ed2fced73d",
-  "run_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/51750024981",
+  "run_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/51920531499",
   "started_at": "2026-12-25T07:48:12+00:00",
   "finished_at": null,
   "real_eval_attempted": true,
   "override_reason": null,
-  "verdict": "partial",
+  "verdict": "running",
   "reasons": [
     "stopped before Q11: 29 Groq requests left today, a query needs up to 9 and 25 stay reserved for the live demo"
   ],
@@ -27,7 +27,7 @@
   "seconds": 467,
   "released": false,
   "release_url": null,
-  "last_batch_at": "2026-12-25T07:48:12+00:00",
+  "last_batch_at": "2026-12-26T08:16:37+00:00",
   "completed": 10,
   "queries": 15,
   "rows": [
