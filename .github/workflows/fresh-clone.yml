@@ -1,0 +1,67 @@
+name: fresh-clone
+
+# Phase 7: follow the README's "Run the production image locally" steps on a
+# clean machine, exactly as written: clone the public repo, build with
+# deploy/local.sh, run it, then check it answers. Proves the instructions work
+# without anything from this repo's CI cache or a developer's machine.
+#
+# No secrets: the container runs with APP_ENV=dev and mock mode, as local.sh does.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "deploy/local.sh"
+      - "deploy/Dockerfile"
+      - "web/**"
+      - ".github/workflows/fresh-clone.yml"
+
+permissions:
+  contents: read  # the clone is anonymous (public repo); nothing is written
+
+concurrency:
+  group: fresh-clone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fresh-clone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # No actions/checkout: a plain anonymous clone, like a reader would do.
+      - name: Clone the repository
+        env:
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          git clone "https://github.com/$REPO.git" app
+          cd app && git checkout -q "$SHA" && git log --oneline -1
+
+      - name: sh deploy/local.sh build
+        working-directory: app
+        run: sh deploy/local.sh build
+
+      - name: sh deploy/local.sh run (in the background)
+        working-directory: app
+        run: |
+          nohup sh deploy/local.sh run > ../container.log 2>&1 &
+          for i in $(seq 1 60); do  # until /ready (embedding model loaded)
+            if curl -fsS http://127.0.0.1:8000/ready > /dev/null 2>&1; then echo "ready after $((i * 2)) s"; exit 0; fi
+            sleep 2
+          done
+          cat ../container.log; exit 1
+
+      - name: sh deploy/local.sh smoke
+        working-directory: app
+        run: sh deploy/local.sh smoke
+
+      - name: The chat page and the API docs load
+        run: |
+          curl -fsS http://127.0.0.1:8000/ | grep -q '/static/app.js'
+          curl -fsS -o /dev/null http://127.0.0.1:8000/static/app.js
+          curl -fsS -o /dev/null http://127.0.0.1:8000/docs
+          echo "chat page, its script and /docs: OK"
+
+      - name: Container log
+        if: always()
+        run: docker stop nykaa-agent > /dev/null 2>&1 || true; tail -50 container.log || true
