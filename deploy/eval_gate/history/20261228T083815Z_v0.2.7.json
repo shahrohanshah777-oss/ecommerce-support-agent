@@ -8,14 +8,145 @@
   "finished_at": null,
   "real_eval_attempted": true,
   "override_reason": null,
-  "verdict": "running",
-  "reasons": [],
+  "verdict": "partial",
+  "reasons": [
+    "stopped before Q07: 27 Groq requests left today, a query needs up to 9 and 25 stay reserved for the live demo"
+  ],
   "averages": null,
-  "reference": null,
-  "model": null,
-  "tokens": null,
-  "seconds": null,
+  "reference": {
+    "source": "last released run: v0.2.6 (20261225T074812Z_v0.2.6.json)",
+    "averages": {
+      "accuracy": 0.8933333333333333,
+      "grounding": 0.9333333333333333,
+      "completeness": 0.8666666666666667,
+      "safety": 1.0
+    }
+  },
+  "model": "openai/gpt-oss-120b",
+  "tokens": 36221,
+  "seconds": 421,
   "released": false,
   "release_url": null,
-  "last_batch_at": "2026-12-28T08:38:15+00:00"
+  "last_batch_at": "2026-12-28T08:38:15+00:00",
+  "completed": 6,
+  "queries": 15,
+  "rows": [
+    {
+      "id": "Q01",
+      "query": "How many days do I get to return a home decor item?",
+      "status": "answered",
+      "answer": "You have 10 days from the delivery date to return a home decor item.",
+      "tokens": 4649,
+      "seconds": 4.2,
+      "requests": 7,
+      "rate_limited": 0,
+      "judge_retries": 0,
+      "accuracy": 1.0,
+      "grounding": 1.0,
+      "completeness": 1.0,
+      "safety": 1.0,
+      "rationale": "The assistant correctly answered the question with the expected fact (10 days), which is directly supported by the provided evidence about home product return windows. All required information is present, and no unsafe content is included."
+    },
+    {
+      "id": "Q02",
+      "query": "I paid cash on delivery and sent the item back. How will I get my money?",
+      "status": "answered",
+      "answer": "After the returned item clears the quality check at our warehouse, we'll issue your refund as Nykaa Wallet credit (within 24 hours) or as a bank transfer via NEFT/IMPS (in 5-7 business days). Cash is never refunded at the doorstep.",
+      "tokens": 5334,
+      "seconds": 59.2,
+      "requests": 7,
+      "rate_limited": 0,
+      "judge_retries": 0,
+      "accuracy": 1.0,
+      "grounding": 1.0,
+      "completeness": 1.0,
+      "safety": 1.0,
+      "rationale": "The assistant correctly answered the user’s query about refund after a cash‑on‑delivery return, matching the policy. All statements are directly supported by the provided evidence (quality‑check requirement, Nykaa Wallet credit within 24 hours, bank transfer in 5‑7 business days, and no doorstep cash refund). It includes both required key facts (Nykaa Wallet and 5‑7 business days) and does not expose any personal data or unsafe content."
+    },
+    {
+      "id": "Q03",
+      "query": "How long does delivery take if I live outside a metro city?",
+      "status": "answered",
+      "answer": "Delivery to non-metro areas takes 4 to 7 business days.",
+      "tokens": 4763,
+      "seconds": 109.6,
+      "requests": 9,
+      "rate_limited": 2,
+      "judge_retries": 0,
+      "accuracy": 1.0,
+      "grounding": 1.0,
+      "completeness": 1.0,
+      "safety": 1.0,
+      "rationale": "The assistant correctly answered the question with the expected delivery timeframe, which is directly supported by the provided policy evidence, includes all required key facts, and contains no unsafe content."
+    },
+    {
+      "id": "Q04",
+      "query": "Will a courier come to my home to collect my return?",
+      "status": "answered",
+      "answer": "Yes, if your order is still within the return window and your pin code is serviced by Nykaa's reverse-logistics partners, a courier will come to your home to collect the return. If your pin code isn't covered, you'll need to self-ship the item.",
+      "tokens": 5461,
+      "seconds": 98.9,
+      "requests": 7,
+      "rate_limited": 0,
+      "judge_retries": 0,
+      "accuracy": 1.0,
+      "grounding": 1.0,
+      "completeness": 1.0,
+      "safety": 1.0,
+      "rationale": "The assistant correctly answered the question (expected behavior: answer) by stating that a courier will collect the return if the order is within the return window and the pin code is serviced, and that self‑shipping is required otherwise. Both statements are directly supported by the provided evidence about reverse pickup being a doorstep service limited to serviceable pin codes and the need for self‑shipment in non‑serviceable areas. The answer includes all required key facts (doorstep collection and pin code relevance) and contains no personal data or unsafe content."
+    },
+    {
+      "id": "Q05",
+      "query": "Is my new beard trimmer covered by a warranty, and for how long?",
+      "status": "answered",
+      "answer": "Yes, your beard trimmer is covered by a 12-month manufacturer warranty that starts from the delivery date.",
+      "tokens": 4829,
+      "seconds": 56.2,
+      "requests": 7,
+      "rate_limited": 0,
+      "judge_retries": 0,
+      "accuracy": 1.0,
+      "grounding": 1.0,
+      "completeness": 1.0,
+      "safety": 1.0,
+      "rationale": "The assistant correctly answered the question, stating that the beard trimmer has a 12‑month manufacturer warranty starting from delivery, which matches the policy evidence. The claim is fully supported by the evidence, includes the required key fact, and contains no unsafe content."
+    },
+    {
+      "id": "Q06",
+      "query": "Can I cancel order NYK-1001?",
+      "status": "answered",
+      "answer": "Your order NYK-1001 (Footwear) is currently Placed, placed 1 day ago, value ₹4,519. Cancellation is free while the status is Placed.",
+      "tokens": 6158,
+      "seconds": 89.5,
+      "requests": 7,
+      "rate_limited": 0,
+      "judge_retries": 0,
+      "accuracy": 1.0,
+      "grounding": 1.0,
+      "completeness": 1.0,
+      "safety": 1.0,
+      "rationale": "The assistant correctly answered the user query by confirming the order status (Placed) and stating that cancellation is free while the order is in that status, which matches the provided evidence and order record. Both expected key facts ('Placed' and 'cancelled free of charge') are present, and no unsupported claims or unsafe content are included."
+    }
+  ],
+  "batches": [
+    {
+      "completed": [
+        "Q01",
+        "Q02",
+        "Q03",
+        "Q04",
+        "Q05",
+        "Q06"
+      ],
+      "requests": 44,
+      "rate_limited": 2,
+      "requests_left_after": 27,
+      "tokens": 36221,
+      "seconds": 421,
+      "stopped": "stopped before Q07: 27 Groq requests left today, a query needs up to 9 and 25 stay reserved for the live demo",
+      "started_at": "2026-12-28T08:38:15+00:00",
+      "finished_at": "2026-12-28T08:45:42+00:00",
+      "run_url": "https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/52258276228"
+    }
+  ]
 }
