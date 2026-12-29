@@ -1,4 +1,5 @@
-"""Deployed entry point. Run:  uvicorn api.production:app
+"""The deployed app. The image runs it through api/boot.py (uvicorn api.boot:app),
+which opens the port first; locally, uvicorn api.production:app also works.
 
 Builds its own FastAPI app from the pieces of api/main.py (the original app, which
 is not modified and keeps serving the demos exactly as before):
