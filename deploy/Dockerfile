@@ -108,9 +108,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health', timeout=4)" || exit 1
 
 # exec: uvicorn becomes PID 1 and receives the host's SIGTERM directly.
-#   api.boot:app: opens the port at once and answers "starting up" (503) while it
-#     imports api.production in the background, so a visitor who wakes the service
-#     sees a self-reloading page, not the host's 502 (api/boot.py).
 #   --proxy-headers / --forwarded-allow-ips='*': take the scheme (https) from the host's
 #     proxy. Uvicorn would also take the client IP from the FIRST X-Forwarded-For entry,
 #     which a client can forge, so the per-client limits don't use it. On Render the
@@ -123,4 +120,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
 #     itself (default 16 MiB), before the app reads them.
 #   --no-access-log: every request is already logged once as masked JSON (observability.py).
 #   --timeout-graceful-shutdown 25: finish in-flight requests within the host's stop window.
-CMD ["sh", "-c", "exec uvicorn api.boot:app --host 0.0.0.0 --port \"${PORT}\" --workers 1 --proxy-headers --forwarded-allow-ips='*' --no-access-log --timeout-graceful-shutdown 25 --ws-max-size 16384"]
+CMD ["sh", "-c", "exec uvicorn api.production:app --host 0.0.0.0 --port \"${PORT}\" --workers 1 --proxy-headers --forwarded-allow-ips='*' --no-access-log --timeout-graceful-shutdown 25 --ws-max-size 16384"]
