@@ -20,7 +20,7 @@ Render dashboard → **New → Web Service → Existing image**.
 | Region | Singapore, closest to the users of an Indian e-commerce site. Use the same region for both services. |
 | Instance type | **Free** |
 | Environment variables | `APP_ENV` = `staging` |
-| Health check path (Advanced) | `/ready` |
+| Health check path (Advanced) | `/ready` (check it afterwards under Settings → Health Checks: on 2026-12-30 it turned out to be unset on both services, so deploys switched traffic as soon as the port opened; see `measurements/phase7/wake_and_health_check.md`) |
 
 - **Don't set** `REAL_MODE_AVAILABLE` or `GROQ_API_KEY` on staging. Staging stays mock-only: Groq's quota is per organisation and is needed by production and the release eval.
 - **`ADMIN_TOKEN` is optional.** Without it, `/add-document` is disabled (403), which is the safe default.

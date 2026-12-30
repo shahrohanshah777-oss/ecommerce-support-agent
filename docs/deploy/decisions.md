@@ -76,7 +76,7 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
   `config.py` gains the matching variables with today's defaults. Evidence: the full test suite, and `deploy/check_transcripts.py` after `run_all_demos.py`, both with default settings and with the deployed ONNX settings.
 - **Transcript comparison masks only what changes by design:** the `# Generated:` timestamp in every transcript, random trace IDs, the demo server's loopback port, and millisecond timings (`deploy/check_transcripts.py`). A planted one-word change was caught.
 - **Logs go to stdout via `NYKAA_REQUEST_LOG=/dev/stdout`.** That's the existing override, so no logging code changed. Uvicorn's own access log is off, so each request appears once, as masked JSON with its `trace_id`.
-- **Readiness warms the model up.** At startup a background thread loads the embedding model and opens the index; `/ready` returns 503 until that's done. **Render's health check path will be `/ready`**, so a new deploy takes traffic only once it can answer, and a deploy whose model fails to load never goes live. `/health` stays the plain liveness check.
+- **Readiness warms the model up.** At startup a background thread loads the embedding model and opens the index; `/ready` returns 503 until that's done. **Render's health check path will be `/ready`** (it was found unset on 2026-12-30 and set then; see the entry of that date), so a new deploy takes traffic only once it can answer, and a deploy whose model fails to load never goes live. `/health` stays the plain liveness check.
 - **Image layout:**
   - builder and runtime stages, base image pinned by digest;
   - dependencies in `/opt/venv` from `deploy/requirements-deploy.txt` (same pins as `requirements.txt` minus `sentence-transformers` and `pytest`; a test guards drift) plus `deploy/constraints-deploy.txt` (the measured Linux freeze);
@@ -399,3 +399,11 @@ At 3,978–6,752 tokens per real request (README), that's about **6–10 real an
 - **Trace ID:** `/ask` now also returns `traced` (true when a Langfuse trace exists for that ID), so the page doesn't suggest a trace that sampling skipped. Additive field.
 - **Smoke tests:** `--page check` (staging and release deploys) checks `/` and `/static/app.js`. Rollbacks leave it off, since releases up to `v0.2.6` have no page.
 
+## 2026-12-30: health check path set to `/ready`; app-level "starting up" page dropped
+
+- **What happened:** a visitor waking the service saw Render's "502 Bad Gateway". A boot entry point that opens the port at once and serves a self-reloading "starting up" page was built and tested on staging (`api/boot.py`, commit `3d8f738`).
+- **Found:** neither Render service had a health check path set, although `render_setup.md` listed `/ready`. With the boot entry point and no path, a staging deploy sent visitors 503s for 28 s, because Render switched traffic as soon as the port opened.
+- **Decision (Rohan):** set the health check path to `/ready` on both services, and drop the boot entry point (reverted in `aa9391a`).
+- **Why:** with `/ready` set, deploys switch only once the new instance can answer (measured: 300/300 requests OK across a staging deploy), and Render shows its own "Application loading" page while a service wakes, so the app's page would never be seen. The 502 in the first seconds of a wake comes from Render before the container runs; no app change affects it.
+- **Checked:** both services still go to sleep with the HTTP health check, so Render's checks don't use up the free instance hours. Each check adds one `http_request` line to the logs, well inside Render's log limits.
+- **Measurements:** `measurements/phase7/wake_and_health_check.md`.
