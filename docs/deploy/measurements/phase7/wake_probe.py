@@ -1,5 +1,8 @@
 """Ask for / as a browser would, every second, until the chat page loads. Usage: wake_probe.py <base_url> <log>"""
-import sys, time, urllib.request, urllib.error
+import sys
+import time
+import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 base, log = sys.argv[1].rstrip("/"), sys.argv[2]
 t0 = time.monotonic()
