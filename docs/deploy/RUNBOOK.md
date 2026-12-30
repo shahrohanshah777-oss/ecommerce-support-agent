@@ -76,7 +76,7 @@ Never paste a secret into chat, an issue, a commit or a log. Each one lives in e
 ### Production is down
 
 1. The uptime check opens an issue labelled `uptime`, if it runs; it's only a sample (about 10 of 100 scheduled hourly checks ran in four days, `measurements/phase4.md`).
-2. **Open `/health`.** The free service sleeps after 15 minutes idle; the first request can take about 100 s to wake it (measured 98 s). A slow first answer is not an outage.
+2. **Open `/health`.** The free service sleeps after 15 minutes idle; the first request can take about 100 s to wake it (measured 98 s). A slow first answer is not an outage. While it wakes, Render answers with its own pages: a 502 for the first few seconds, then "Application loading" (503). If deploys switch traffic before the app can answer, check that Settings → Health Checks → Health Check Path is `/ready` on that service.
 3. **Check Render:** the service's **Events** and **Logs**, and Render's status page.
 4. **If the newest deploy is the cause,** roll back (above).
 5. **If Render itself is down,** there's no second host. Wait, and leave the issue open with what you saw. The uptime check closes it when production passes again.

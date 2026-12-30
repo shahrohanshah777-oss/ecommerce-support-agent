@@ -4,7 +4,7 @@
 
 ## Live demo and production
 
-**Try it:** **<https://ecommerce-support-agent-v9cn.onrender.com/>**, a chat page with sample questions. API docs are at [`/docs`](https://ecommerce-support-agent-v9cn.onrender.com/docs). The first request after 15 idle minutes takes about 1.5 minutes while the free instance wakes up.
+**Try it:** **<https://ecommerce-support-agent-v9cn.onrender.com/>**, a chat page with sample questions. API docs are at [`/docs`](https://ecommerce-support-agent-v9cn.onrender.com/docs). If nobody has used it for 15 minutes, the free instance is asleep: for the first few seconds Render may show a 502 page (refresh), then its own "Application loading" page, and the demo is ready after about 1.5 minutes.
 
 **Release history:** <https://shahrohanshah777-oss.github.io/ecommerce-support-agent/>. Every release with its image digest, date and real-LLM eval scores.
 
@@ -29,7 +29,7 @@ flowchart TD
 - **A release tag** runs the **real-LLM eval gate** on the 15 committed questions against `gpt-oss-120b`. Safety must be 1.00; accuracy, grounding and completeness may fall at most two questions' worth (2/15) below the last released run. Fifteen questions make real-mode scores noisy: the same code has scored accuracy from 0.827 to 0.933 ([measured spread](docs/deploy/measurements/phase5/eval_spread.md)), which is why the tolerance exists. Groq's free tier allows 100 requests a day and the eval needs about 105, so it runs in daily batches and a release takes two days. With too little quota, it **fails closed**; only a manual override with a written reason (recorded in the release notes) skips it.
 - **Production** needs a required reviewer's approval, then gets **the same digest** that passed staging, never a rebuild. Post-deploy smoke tests run; on failure the workflow rolls back to the release production was running and opens an issue.
 
-Latest release, `v0.2.6`: accuracy 0.893, grounding 0.933, completeness 0.867, safety 1.00 ([run](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/51920531499), [release notes](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/releases/tag/v0.2.6)).
+Latest release, `v0.2.7`: accuracy 0.933, grounding 0.867, completeness 0.933, safety 1.00 ([run](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/actions/runs/52507955128), [release notes](https://github.com/shahrohanshah777-oss/ecommerce-support-agent/releases/tag/v0.2.7)).
 
 ### What is traced
 
@@ -51,6 +51,7 @@ Under Render's free limits (512 MiB, 0.1 CPU) unless noted. Sources are in [`doc
 | Peak container memory, 300 requests with tracing on | 399.5 MiB of 512 (366 MiB after, flat); 415–462 MiB across six runs with tracing off | [phase4.md](docs/deploy/measurements/phase4.md) |
 | Container start → ready at 0.1 CPU (local, limits applied) | 47–79 s across runs | [phase1.md](docs/deploy/measurements/phase1.md) |
 | Production wake from sleep → `/health` answered | 97.8 s | [phase4.md](docs/deploy/measurements/phase4.md) |
+| Production wake from sleep → chat page loads | 90.7 s and 99.2 s (two wakes) | [wake_and_health_check.md](docs/deploy/measurements/phase7/wake_and_health_check.md) |
 | Mock `/ask`, warm, p50 / p95 | 1.3 / 3.1 s (p50 0.95–1.45 s across runs) | [phase1.md](docs/deploy/measurements/phase1.md) |
 | One real-mode answer | 10.7 s in the app, 6 LLM calls, 5,910 tokens, estimated $0.0027 at paid rates | [phase4.md](docs/deploy/measurements/phase4.md) |
 | Langfuse units per request | 20–23 mock, 22 real (free plan: 50,000 a month) | [phase4.md](docs/deploy/measurements/phase4.md) |
@@ -58,7 +59,7 @@ Under Render's free limits (512 MiB, 0.1 CPU) unless noted. Sources are in [`doc
 
 ### Limitations
 
-- **Cold starts.** The free instance sleeps after 15 idle minutes; the next request waits about 1.5 minutes, and the host sometimes returns 502 during that time.
+- **Cold starts.** The free instance sleeps after 15 idle minutes; waking takes about 1.5 minutes. In the first few seconds Render may answer with its own 502 page, which doesn't reload itself, then shows an "Application loading" page. This happens before the app's container runs, so the app can't change it ([measured](docs/deploy/measurements/phase7/wake_and_health_check.md)).
 - **One small instance.** 0.1 CPU and 512 MiB, one process: at most 4 answers at once (more get HTTP 503, try again), and memory has about 50–110 MiB of headroom.
 - **In-memory state.** Session memory and the response cache live in the process and are lost on every restart, sleep or deploy.
 - **Real mode is rationed.** A daily token budget (40,000) and a per-client limit keep it inside Groq's free quota with room for the release eval. When it runs out, or Groq rate-limits, the answer comes from mock mode and says so.
